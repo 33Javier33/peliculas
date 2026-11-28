@@ -2685,6 +2685,8 @@ export default function MusicPlayerBar() {
   const [canCast, setCanCast] = useState(false)
   useEffect(() => setCanCast(nativeCastAvailable() || canOpenMirroring()), [])
   const [tvPicker, setTvPicker] = useState(false)
+  const watchingVideoRef = useRef<() => boolean>(() => false)
+  watchingVideoRef.current = () => !!inlineRef.current || (asVideo && !useAudio)
   const [tvNotice, setTvNotice] = useState<string | null>(null)
   const tvAskedRef = useRef(0)
   useEffect(() => {
@@ -2699,7 +2701,10 @@ export default function MusicPlayerBar() {
     castedIdRef.current = useMusicStore.getState().queue[useMusicStore.getState().currentIndex]?.id ?? null
     const el = playerRef.current as unknown as HTMLMediaElement | null
     const live = !!useMusicStore.getState().queue[useMusicStore.getState().currentIndex]?.streamUrl
-    castTrack(el && isFinite(el.currentTime) && !live ? el.currentTime : 0, asVideo && !useAudio)
+    // Si se está viendo el video (en el reproductor, la ventana flotante o el video de YouTube), a la
+    // TV va el video. (Antes se leía un valor guardado de cuando se abrió la app: casi siempre
+    // «canción», y el video que se estaba viendo llegaba a la TV solo como audio)
+    castTrack(el && isFinite(el.currentTime) && !live ? el.currentTime : 0, watchingVideoRef.current())
   }, [castTrack])
   // En la TV: al cambiar de canción, la TV pone la nueva; al terminar en la TV, sigue la cola
   const castedIdRef = useRef<string | null>(null)
