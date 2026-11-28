@@ -14,6 +14,7 @@ import LyricsSheet from '@/components/LyricsSheet'
 import ArtistAboutCard from '@/components/ArtistAboutCard'
 import SongDownloadButton from '@/components/SongDownloadButton'
 import CommentsSheet from '@/components/CommentsSheet'
+import RelatedSheet from '@/components/RelatedSheet'
 import { usePlaylistStore } from '@/store/playlistStore'
 import { useYtSocial, compactNum } from '@/lib/yt-social'
 import SongAboutCard from '@/components/SongAboutCard'
@@ -214,6 +215,7 @@ export default function NowPlayingSheet({
   const [menuOpen, setMenuOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
+  const [relatedOpen, setRelatedOpen] = useState(false)
   // Me gusta y comentarios de YouTube (para los números de los botones, como en YouTube Music)
   const ytSocial = useYtSocial(open && video && !video.streamUrl ? ytIdOf(video) || undefined : undefined)
   const eqOn = useEqStore((s) => s.enabled && s.applies)
@@ -221,6 +223,7 @@ export default function NowPlayingSheet({
     if (!open) {
       setMenuOpen(false)
       setCommentsOpen(false)
+      setRelatedOpen(false)
     }
   }, [open])
 
@@ -390,7 +393,7 @@ export default function NowPlayingSheet({
                 <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 whitespace-nowrap bg-black/60 backdrop-blur-md text-emerald-400 text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-1 rounded-full font-display">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> En vivo
                 </span>
-              ) : audioMode && (
+              ) : audioMode && !inline && (
                 <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 whitespace-nowrap bg-black/60 backdrop-blur-md text-emerald-400 text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-1 rounded-full font-display">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Modo audio
                 </span>
@@ -604,9 +607,9 @@ export default function NowPlayingSheet({
             </div>
           ) : null}
 
-          {/* Abajo, como en YouTube Music: deslizar o tocar abre lo de la canción y el artista */}
+          {/* Abajo, como «Relacionado» en YouTube Music: más canciones del artista y parecidos */}
           {!isLive && artist && (
-            <button onClick={() => setInfoOpen(true)} className="mt-3 shrink-0 w-full flex flex-col items-center gap-2 pt-1 pb-1" aria-label={`Sobre la canción y ${artist}`}>
+            <button onClick={() => setRelatedOpen(true)} className="mt-3 shrink-0 w-full flex flex-col items-center gap-2 pt-1 pb-1" aria-label={`Más de ${artist} y artistas similares`}>
               <span className="w-10 h-1 rounded-full bg-white/30" aria-hidden />
               <span className="max-w-full truncate text-white text-[15px] font-semibold">{artist}</span>
             </button>
@@ -641,6 +644,21 @@ export default function NowPlayingSheet({
           onTogglePlay={togglePlay}
           onCast={onCast}
           onClose={() => setCommentsOpen(false)}
+        />
+      )}
+      {relatedOpen && !isLive && artist && (
+        <RelatedSheet
+          artist={artist}
+          currentId={video.id}
+          onClose={() => setRelatedOpen(false)}
+          onNavigate={(href) => {
+            setRelatedOpen(false)
+            onNavigate(href)
+          }}
+          onAbout={() => {
+            setRelatedOpen(false)
+            setInfoOpen(true)
+          }}
         />
       )}
       {lyricsOpen && !isLive && <LyricsSheet artist={artist} title={songTitle} onClose={() => setLyricsOpen(false)} />}
