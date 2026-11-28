@@ -71,7 +71,7 @@ export default function TrackMenu({
   }, [artist, title, archiveItem])
 
   // Radio del artista (la canción que suena sigue; después viene la radio)
-  const radioArtist = info?.artist.name || artist
+  const radioArtist = (archiveItem ? archiveArtist : info?.artist.name || artist) || ''
   const [radioState, setRadioState] = useState<'idle' | 'loading' | 'done' | 'none'>('idle')
   const playRadio = async () => {
     setRadioState('loading')
@@ -115,7 +115,7 @@ export default function TrackMenu({
           </button>
         </div>
 
-        {!archiveItem && radioArtist && (
+        {radioArtist && (
           <>
             <button className={item} disabled={radioState === 'loading'} onClick={playRadio}>
               {radioState === 'loading' ? (
