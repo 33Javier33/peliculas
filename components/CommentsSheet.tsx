@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
-import { Cast, ChevronRight, Info, Loader2, Pause, Play, Send, ThumbsUp, Trash2, X } from 'lucide-react'
+import { Cast, ChevronRight, Info, Languages, Loader2, Pause, Play, Send, ThumbsUp, Trash2, X } from 'lucide-react'
 import { appBrand } from '@/lib/app-flavor'
 import { callAccount } from '@/lib/account-sync'
 import { readAlias, saveAlias } from '@/lib/community'
@@ -77,6 +77,10 @@ export default function CommentsSheet({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState(false)
+  // Traductor: todos los comentarios al idioma elegido (o uno por uno con «Traducir»)
+  const [trAll, setTrAll] = useState(false)
+  const lang = useLangStore((s) => s.lang)
+  const setLang = useLangStore((s) => s.setLang)
   const swipe = useSwipeDown(onClose)
 
   useEffect(() => setAlias(readAlias()), [])
@@ -188,6 +192,28 @@ export default function CommentsSheet({
             ))}
           </div>
         </div>
+        {/* Traductor de los comentarios */}
+        <div className="shrink-0 px-4 pb-3 flex items-center gap-2">
+          <button
+            onClick={() => setTrAll((v) => !v)}
+            aria-pressed={trAll}
+            className={`h-9 inline-flex items-center gap-2 rounded-full px-3.5 text-sm font-semibold ${trAll ? 'bg-violet-500/25 text-violet-100 border border-violet-400/50' : 'bg-surface-2 text-slate-200 border border-transparent'}`}
+          >
+            <Languages className="w-4 h-4" /> {trAll ? 'Ver originales' : 'Traducir todos'}
+          </button>
+          <select
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+            aria-label="Idioma de la traducción"
+            className="h-9 min-w-0 flex-1 rounded-full bg-surface-2 px-3 text-sm text-slate-200 outline-none"
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
         {info && (
           <p className="shrink-0 px-4 py-3 bg-surface-2/80 text-sm text-slate-300">
             Los comentarios de YouTube son solo para leer. Lo que escribes aquí queda en {brand} y lo ven todos los que escuchan esta canción. Comenta con respeto.
@@ -204,7 +230,7 @@ export default function CommentsSheet({
             <li className="py-8 text-center text-slate-400 text-sm">{yt?.commentsOff ? 'Los comentarios de YouTube están desactivados en este video. ' : ''}Nadie comentó aún. ¡Sé el primero!</li>
           )}
           {rows.map((c) => (
-            <CommentItem key={c.id} c={c} brand={brand} onRemove={c.own && c.mine ? () => remove(c.id) : undefined} />
+            <CommentItem key={c.id} c={c} brand={brand} trAll={trAll} onRemove={c.own && c.mine ? () => remove(c.id) : undefined} />
           ))}
         </ul>
 
@@ -244,28 +270,36 @@ export default function CommentsSheet({
   )
 }
 
-function CommentItem({ c, brand, onRemove, reply = false }: { c: Row; brand: string; onRemove?: () => void; reply?: boolean }) {
+function CommentItem({ c, brand, onRemove, reply = false, trAll = false }: { c: Row; brand: string; onRemove?: () => void; reply?: boolean; trAll?: boolean }) {
   const lang = useLangStore((s) => s.lang)
   const langName = LANGUAGES.find((l) => l.code === lang)?.name?.toLowerCase() ?? lang
-  const [tr, setTr] = useState<string | null>(null)
-  const [showTr, setShowTr] = useState(false)
+  // Traducción hecha (y a qué idioma); «manual»: lo que eligió en este comentario
+  const [tr, setTr] = useState<{ lang: string; text: string } | null>(null)
+  const [manual, setManual] = useState<boolean | null>(null)
   const [trBusy, setTrBusy] = useState(false)
+  const [trFail, setTrFail] = useState(false)
+  useEffect(() => setManual(null), [trAll])
+  const showTr = manual ?? trAll
   const [replies, setReplies] = useState<YtComment[] | null>(null)
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const nReplies = !c.own ? c.replies ?? 0 : 0
 
-  const translate = async () => {
-    if (showTr) return setShowTr(false)
-    if (tr) return setShowTr(true)
+  // Se traduce al mostrarla (y de nuevo si cambia el idioma)
+  useEffect(() => {
+    if (!showTr || tr?.lang === lang || !c.text.trim()) return
+    let alive = true
     setTrBusy(true)
-    try {
-      const [out] = await translateAll([c.text], lang)
-      setTr(out)
-      setShowTr(true)
-    } catch {}
-    setTrBusy(false)
-  }
+    setTrFail(false)
+    translateAll([c.text], lang)
+      .then(([out]) => alive && setTr({ lang, text: out }))
+      .catch(() => alive && setTrFail(true))
+      .finally(() => alive && setTrBusy(false))
+    return () => {
+      alive = false
+    }
+  }, [showTr, lang, c.text, tr?.lang])
+  const translate = () => setManual(!showTr)
   const toggleReplies = async () => {
     if (open) return setOpen(false)
     setOpen(true)
@@ -288,10 +322,10 @@ function CommentItem({ c, brand, onRemove, reply = false }: { c: Row; brand: str
           {name} · {ago(c.at)}
           {c.own && <span className="ml-1.5 text-[11px] font-semibold text-violet-300">en {brand}</span>}
         </p>
-        <p className="mt-0.5 text-[15px] leading-snug text-white whitespace-pre-line break-words">{showTr && tr ? tr : c.text}</p>
+        <p className="mt-0.5 text-[15px] leading-snug text-white whitespace-pre-line break-words">{showTr && tr?.lang === lang ? tr.text : c.text}</p>
         <button onClick={translate} className="mt-2 text-sm text-slate-400 inline-flex items-center gap-1.5">
           {trBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-          {showTr ? 'Ver original' : `Traducir al ${langName}`}
+          {trFail && showTr ? 'No se pudo traducir' : showTr ? 'Ver original' : `Traducir al ${langName}`}
         </button>
         <div className="mt-2 flex items-center gap-5 text-slate-300">
           <span className="inline-flex items-center gap-1.5 text-sm">
@@ -320,7 +354,7 @@ function CommentItem({ c, brand, onRemove, reply = false }: { c: Row; brand: str
                 <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
               </li>
             )}
-            {replies?.map((r) => <CommentItem key={r.id} c={r} brand={brand} reply />)}
+            {replies?.map((r) => <CommentItem key={r.id} c={r} brand={brand} trAll={trAll} reply />)}
           </ul>
         )}
       </div>
