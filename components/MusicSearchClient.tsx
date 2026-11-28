@@ -1,4 +1,5 @@
 'use client'
+import SwipeRow from '@/components/SwipeRow'
 import QuickAccessGrid from '@/components/QuickAccessGrid'
 import CollapsibleCard from '@/components/CollapsibleCard'
 import { useAppFlavor } from '@/lib/app-flavor'
@@ -443,6 +444,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                 <ul className="divide-y divide-white/5 border border-white/5 rounded-xl overflow-hidden bg-obsidian">
                   {videos.map((v, i) => (
                     <li key={v.id}>
+                      <SwipeRow track={v}>
                       <button {...hoverWarm(v)} onClick={() => play(videos, i)} className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-white/5 active:bg-white/10">
                         <span className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-surface-2">
                           {v.thumbnail && <Image src={v.thumbnail} alt="" fill sizes="48px" className="object-cover" />}
@@ -457,6 +459,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                         </span>
                         <Play className="w-4 h-4 text-slate-400 shrink-0" />
                       </button>
+                      </SwipeRow>
                     </li>
                   ))}
                 </ul>
@@ -613,6 +616,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                 <ol className="divide-y divide-white/5">
                   {history.map((track, idx) => (
                     <li key={`${track.id}-${idx}`}>
+                      <SwipeRow track={track} bg="bg-surface-1" onRemove={() => useMusicStore.getState().removeFromHistory(track.id)} removeLabel="Quitar">
                       <button onClick={() => play(history, idx)} {...hoverWarm(track)} className="w-full flex items-center gap-3 py-2 text-left group">
                         <span className="w-6 text-right text-slate-500 text-sm tabular-nums shrink-0">{idx + 1}</span>
                         <span className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-surface-2">
@@ -628,6 +632,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                           {track.plays > 1 && <span className="block">{track.plays} veces</span>}
                         </span>
                       </button>
+                      </SwipeRow>
                     </li>
                   ))}
                 </ol>

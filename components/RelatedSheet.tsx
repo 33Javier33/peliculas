@@ -1,5 +1,6 @@
 'use client'
 
+import SwipeRow from '@/components/SwipeRow'
 import { useEffect, useState } from 'react'
 import { ListPlus, Loader2, Play, Check, Info } from 'lucide-react'
 import SectionSheet from '@/components/SectionSheet'
@@ -148,7 +149,9 @@ function Section({ title, loading, empty, onPlayAll, children }: { title: string
 function TrackRow({ t, sub, current, onPlay }: { t: MusicVideo; sub: string; current: boolean; onPlay: () => void }) {
   const [added, setAdded] = useState(false)
   return (
-    <li className="flex items-center gap-1">
+    <li>
+    <SwipeRow track={t} bg="bg-surface-1" queue={false}>
+    <div className="flex items-center gap-1">
       <button {...hoverWarm(t.id)} onClick={onPlay} className="min-w-0 flex-1 flex items-center gap-3 rounded-xl px-1 py-2 text-left hover:bg-white/5">
         <span className="relative w-12 h-12 shrink-0 overflow-hidden rounded-md bg-surface-2">
           {t.thumbnail && (
@@ -172,6 +175,8 @@ function TrackRow({ t, sub, current, onPlay }: { t: MusicVideo; sub: string; cur
       >
         {added ? <Check className="w-5 h-5" /> : <ListPlus className="w-5 h-5" />}
       </button>
+    </div>
+    </SwipeRow>
     </li>
   )
 }

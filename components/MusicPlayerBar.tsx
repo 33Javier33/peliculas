@@ -1,4 +1,5 @@
 'use client'
+import SwipeRow from '@/components/SwipeRow'
 import { askAccount, countPlay, gateBlocks, isLimited, LIMITS } from '@/lib/account-gate'
 import { appBrand } from '@/lib/app-flavor'
 
@@ -3234,8 +3235,8 @@ export default function MusicPlayerBar() {
 
             <div className="overflow-y-auto flex-1 overscroll-contain">
               {queue.map((video, index) => (
+                <SwipeRow key={`${video.id}-${index}`} track={video} bg="bg-surface-1" queue={false} onRemove={() => removeFromQueue(index)} removeLabel="Quitar">
                 <div
-                  key={`${video.id}-${index}`}
                   onClick={() => playIndex(index)}
                   className={`flex items-center gap-3 px-4 py-2.5 group cursor-pointer transition-colors ${
                     index === currentIndex
@@ -3269,6 +3270,7 @@ export default function MusicPlayerBar() {
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                </SwipeRow>
               ))}
 
               {queue.length === 0 && (

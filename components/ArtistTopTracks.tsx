@@ -1,5 +1,6 @@
 'use client'
 
+import SwipeRow from '@/components/SwipeRow'
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { Play, Loader2, Shuffle } from 'lucide-react'
@@ -61,6 +62,7 @@ export default function ArtistTopTracks({ name }: { name: string }) {
       <ol className="flex flex-col">
         {tracks.map((t, i) => (
           <li key={t.id}>
+            <SwipeRow track={{ id: t.id, title: t.title, channelTitle: t.channel, thumbnail: t.thumbnail, publishedAt: '', description: '' }}>
             <button {...hoverWarm(t.id)} onClick={() => play(i)} className="group flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-white/5">
               <span className="w-5 text-center text-sm font-bold text-slate-500 tabular-nums">{i + 1}</span>
               <div className="relative h-11 w-16 shrink-0 overflow-hidden rounded-md bg-surface-2">
@@ -74,6 +76,7 @@ export default function ArtistTopTracks({ name }: { name: string }) {
                 <p className="truncate text-xs text-slate-500">{t.views ? `${compact(t.views)} reproducciones · ${t.channel}` : t.channel}</p>
               </div>
             </button>
+            </SwipeRow>
           </li>
         ))}
       </ol>

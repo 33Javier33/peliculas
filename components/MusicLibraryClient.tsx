@@ -1,4 +1,5 @@
 'use client'
+import SwipeRow from '@/components/SwipeRow'
 import { useAppFlavor, brandName } from '@/lib/app-flavor'
 
 import HelpTip from '@/components/HelpTip'
@@ -833,8 +834,9 @@ export default function MusicLibraryClient() {
                   <ul className="divide-y divide-white/5 border border-white/5 rounded-xl overflow-hidden bg-obsidian">
                     {shownTracks.map((track, idx) => (
                       // Toda la fila pone a sonar la canción (los botones de la fila hacen lo suyo)
-                      <li
-                        key={track.id}
+                      <li key={track.id}>
+                      <SwipeRow track={track} onRemove={() => removeSong(track)} removeLabel="Quitar">
+                      <div
                         onClick={() => playList(filtered, idx)}
                         className={`group flex items-center gap-3 px-3 sm:px-4 py-2.5 cursor-pointer hover:bg-white/5 active:bg-white/10 transition-colors ${track.id === currentId ? 'bg-emerald-500/5' : ''}`}
                       >
@@ -923,6 +925,8 @@ export default function MusicLibraryClient() {
                           </button>
                           <TrashConfirm onConfirm={() => removeSong(track)} label={track.title} />
                         </div>
+                      </div>
+                      </SwipeRow>
                       </li>
                     ))}
                   </ul>

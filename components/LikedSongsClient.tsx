@@ -1,5 +1,6 @@
 'use client'
 
+import SwipeRow from '@/components/SwipeRow'
 import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import { Heart, Play, Shuffle, ArrowLeft, Sparkles, Loader2 } from 'lucide-react'
@@ -113,7 +114,9 @@ export default function LikedSongsClient() {
           </div>
           <ul className="lg:hidden mt-5 divide-y divide-white/5 border border-white/5 rounded-xl overflow-hidden">
             {list.map((t, i) => (
-              <li key={t.id} className="flex items-center gap-3 px-3 py-2 hover:bg-white/5">
+              <li key={t.id}>
+              <SwipeRow track={t} save={false} onRemove={() => useMusicStore.getState().toggleSaved(t)} removeLabel="Quitar">
+              <div className="flex items-center gap-3 px-3 py-2 hover:bg-white/5">
                 <button {...hoverWarm(t)} onClick={() => playAt(i)} className="flex items-center gap-3 min-w-0 flex-1 text-left">
                   <span className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-surface-2">
                     {t.thumbnail && <Image src={t.thumbnail} alt="" fill sizes="48px" className="object-cover" />}
@@ -127,6 +130,8 @@ export default function LikedSongsClient() {
                 <button onClick={() => useMusicStore.getState().toggleSaved(t)} className="p-2 text-purple-400" aria-label="Quitar de Me gusta" title="Quitar de Me gusta">
                   <Heart className="w-4 h-4 fill-purple-400" />
                 </button>
+              </div>
+              </SwipeRow>
               </li>
             ))}
           </ul>

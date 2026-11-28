@@ -143,6 +143,7 @@ interface MusicActions {
   playSaved: (startIndex?: number) => void
   recordPlay: (video: MusicVideo) => void
   clearHistory: () => void
+  removeFromHistory: (id: string) => void
   setAudioBoost: (v: boolean) => void
   setAudioMode: (v: boolean) => void
   consumeResume: () => number
@@ -537,6 +538,7 @@ export const useMusicStore = create<MusicStore>()(
       },
 
       clearHistory: () => set({ history: [] }),
+      removeFromHistory: (id) => set({ history: get().history.filter((h) => h.id !== id) }),
 
       setAudioBoost: (v) => set({ audioBoost: v }),
       setAudioMode: (v) => set({ audioMode: v }),

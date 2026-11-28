@@ -186,6 +186,8 @@ export default function PlaylistClient({ id }: { id: string }) {
             view={view}
             numbered
             onPlay={(i) => play(i)}
+            onRemove={(t) => removeTrack(playlist.id, t.id)}
+            removeLabel="Quitar"
             actions={(t, i) => (
               <>
                 <TrackDownloadIcon track={t} />

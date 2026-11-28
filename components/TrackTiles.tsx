@@ -1,5 +1,6 @@
 'use client'
 
+import SwipeRow from '@/components/SwipeRow'
 import Image from 'next/image'
 import { hoverWarm } from '@/lib/warm'
 import { Play } from 'lucide-react'
@@ -17,7 +18,12 @@ export default function TrackTiles({
   onPlay,
   actions,
   numbered = false,
+  onRemove,
+  removeLabel,
 }: {
+  /** Deslizar a la derecha: eliminar de esta lista (playlist…) */
+  onRemove?: (t: MusicVideo, index: number) => void
+  removeLabel?: string
   tracks: MusicVideo[]
   view: 'list' | 'grid'
   onPlay: (index: number) => void
@@ -63,8 +69,9 @@ export default function TrackTiles({
   return (
     <ul className="divide-y divide-white/5 border border-white/5 rounded-xl overflow-hidden bg-obsidian">
       {tracks.map((t, i) => (
-        <li
-          key={`${t.id}-${i}`}
+        <li key={`${t.id}-${i}`}>
+        <SwipeRow track={t} onRemove={onRemove ? () => onRemove(t, i) : undefined} removeLabel={removeLabel}>
+        <div
           {...hoverWarm(t)}
           onClick={() => onPlay(i)}
           className={`flex items-center gap-3 px-3 sm:px-4 py-2.5 cursor-pointer hover:bg-white/5 active:bg-white/10 ${t.id === currentId ? 'bg-emerald-500/5' : ''}`}
@@ -87,6 +94,8 @@ export default function TrackTiles({
               {actions(t, i)}
             </span>
           )}
+        </div>
+        </SwipeRow>
         </li>
       ))}
     </ul>
