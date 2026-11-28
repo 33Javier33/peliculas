@@ -1,7 +1,6 @@
 'use client'
 import { appBrand } from '@/lib/app-flavor'
 
-import HelpTip from '@/components/HelpTip'
 
 import { useShallow } from 'zustand/react/shallow'
 import { useEffect, useRef, useState } from 'react'
@@ -14,7 +13,9 @@ import TrackMenu from '@/components/TrackMenu'
 import LyricsSheet from '@/components/LyricsSheet'
 import ArtistAboutCard from '@/components/ArtistAboutCard'
 import SongDownloadButton from '@/components/SongDownloadButton'
-import SocialPanel from '@/components/SocialPanel'
+import CommentsSheet from '@/components/CommentsSheet'
+import { usePlaylistStore } from '@/store/playlistStore'
+import { useYtSocial, compactNum } from '@/lib/yt-social'
 import SongAboutCard from '@/components/SongAboutCard'
 import { useSwipeDown } from '@/lib/use-swipe-down'
 import SheetHandle from '@/components/SheetHandle'
@@ -39,12 +40,15 @@ import {
   Radio,
   Loader2,
   MoreVertical,
-  Mic2,
   SlidersHorizontal,
   Check,
-  Info,
-  ChevronUp,
+  ChevronRight,
   X,
+  ThumbsUp,
+  ThumbsDown,
+  MessageSquareText,
+  ListPlus,
+  Quote,
 } from 'lucide-react'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
@@ -56,8 +60,6 @@ function formatTime(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-// Alturas fijas del visualizador decorativo (se animan mientras suena)
-const BARS = [30, 55, 40, 80, 50, 95, 65, 45, 85, 35, 70, 50, 90, 40, 60, 30, 75, 45]
 
 interface NowPlayingSheetProps {
   open: boolean
@@ -211,9 +213,15 @@ export default function NowPlayingSheet({
   const [copied, setCopied] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [lyricsOpen, setLyricsOpen] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  // Me gusta y comentarios de YouTube (para los números de los botones, como en YouTube Music)
+  const ytSocial = useYtSocial(open && video && !video.streamUrl ? ytIdOf(video) || undefined : undefined)
   const eqOn = useEqStore((s) => s.enabled && s.applies)
   useEffect(() => {
-    if (!open) setMenuOpen(false)
+    if (!open) {
+      setMenuOpen(false)
+      setCommentsOpen(false)
+    }
   }, [open])
 
   if (!video) return null
@@ -245,9 +253,9 @@ export default function NowPlayingSheet({
 
   // Activo: círculo de color (antes solo cambiaba un poco el color del ícono y no se notaba)
   const sideBtn = (active: boolean) =>
-    `relative w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
-      active ? 'bg-emerald-500 text-white shadow-[0_0_16px_rgba(16,185,129,0.5)]' : 'text-slate-400 hover:text-white'
-    }`
+    `relative w-12 h-12 flex items-center justify-center transition-colors ${active ? 'text-violet-300' : 'text-white/90 hover:text-white'}`
+  // Botones de la fila bajo el título (como en YouTube Music)
+  const chip = 'shrink-0 h-10 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 text-sm font-semibold text-white whitespace-nowrap active:bg-white/20'
 
   return (
     <div
@@ -273,10 +281,10 @@ export default function NowPlayingSheet({
         <div className="max-w-md mx-auto px-5 pt-[max(env(safe-area-inset-top),12px)] py-2">
           <button
             onClick={onClose}
-            className="pointer-events-auto w-11 h-11 rounded-full bg-surface-2/85 backdrop-blur-md border border-white/10 shadow-[0_6px_20px_rgba(0,0,0,0.45)] flex items-center justify-center text-slate-100"
+            className="pointer-events-auto w-11 h-11 -ml-2 flex items-center justify-center text-white"
             aria-label="Cerrar reproductor"
           >
-            <ChevronDown className="w-5 h-5" />
+            <ChevronDown className="w-7 h-7" />
           </button>
         </div>
       </div>
@@ -284,57 +292,58 @@ export default function NowPlayingSheet({
         {/* Todo el reproductor cabe en la pantalla (sin bajar): la portada se achica lo necesario.
             Sobre el artista y los comentarios van en una ventana aparte */}
         <div className="max-w-md mx-auto h-full min-h-[560px] flex flex-col px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),12px)]">
-          {/* Barra superior (el botón de cerrar flota encima, en este lugar) */}
-          <div className="flex items-center justify-between py-2">
+          {/* Barra superior como en YouTube Music: cerrar (flota encima), canción o video, TV y más */}
+          <div className="flex items-center justify-between gap-2 py-2">
             <span className="w-11 h-11 shrink-0" aria-hidden />
-            <div className="text-center min-w-0 px-3">
-              <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.12em] font-display">
-                Reproduciendo de
-              </p>
-              <p className="text-white text-sm font-bold font-display truncate flex items-center justify-center gap-1.5">
-                {radioEnabled && isLast && <Radio className="w-3.5 h-3.5 text-violet-300" />}
-                {source}
-              </p>
-            </div>
-            {!isLive && (
-              <button
-                onClick={() => setLyricsOpen(true)}
-                className="flex items-center justify-center gap-2 bg-surface-1/80 border border-white/8 rounded-2xl py-3 text-slate-200 text-sm font-semibold font-display"
-              >
-                <Mic2 className="w-4 h-4" /> Letra
-              </button>
+            {onWatchVideo || videoOn ? (
+              <div className="flex p-1 rounded-full bg-white/10" role="tablist" aria-label="Canción o video">
+                <button
+                  role="tab"
+                  aria-selected={!(videoOn || inline)}
+                  aria-label="Canción"
+                  title="Canción"
+                  onClick={() => onSongOnly?.()}
+                  className={`w-16 h-9 rounded-full flex items-center justify-center ${!(videoOn || inline) ? 'bg-white/20 text-white' : 'text-white/70'}`}
+                >
+                  <Headphones className="w-5 h-5" />
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={!!(videoOn || inline)}
+                  aria-label="Video"
+                  title="Video"
+                  onClick={() => !(videoOn || inline) && onWatchVideo?.()}
+                  className={`w-16 h-9 rounded-full flex items-center justify-center ${videoOn || inline ? 'bg-white/20 text-white' : 'text-white/70'}`}
+                >
+                  <MonitorPlay className="w-5 h-5" />
+                </button>
+              </div>
+            ) : (
+              <div className="text-center min-w-0 px-2">
+                <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.12em] font-display">Reproduciendo de</p>
+                <p className="text-white text-sm font-bold font-display truncate flex items-center justify-center gap-1.5">
+                  {radioEnabled && isLast && <Radio className="w-3.5 h-3.5 text-violet-300" />}
+                  {source}
+                </p>
+              </div>
             )}
-            <button
-              onClick={onOpenQueue}
-              className="w-11 h-11 rounded-full bg-surface-2/70 border border-white/8 flex items-center justify-center text-slate-200"
-              aria-label="Ver cola"
-            >
-              <ListMusic className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Como en Spotify: escuchar la canción o ver su video */}
-          {(onWatchVideo || videoOn) && (
-            <div className="mt-3 mx-auto flex p-1 rounded-full bg-surface-2/80 border border-white/10" role="tablist" aria-label="Canción o video">
-              <button
-                role="tab"
-                aria-selected={!(videoOn || inline)}
-                onClick={() => onSongOnly?.()}
-                className={`flex items-center gap-1.5 px-5 py-1.5 rounded-full text-sm font-bold font-display ${!(videoOn || inline) ? 'bg-white text-black' : 'text-slate-200'}`}
-              >
-                <Headphones className="w-4 h-4" /> Canción
-              </button>
-              <button
-                role="tab"
-                aria-selected={!!(videoOn || inline)}
-                onClick={() => !(videoOn || inline) && onWatchVideo?.()}
-                className={`flex items-center gap-1.5 px-5 py-1.5 rounded-full text-sm font-bold font-display ${videoOn || inline ? 'bg-white text-black' : 'text-slate-200'}`}
-              >
-                <MonitorPlay className="w-4 h-4" /> Video
-              </button>
-              <span className="self-center px-1.5"><HelpTip title="Canción o video" text="Como en Spotify: «Video» muestra el video de esta canción desde el mismo segundo; «Canción» vuelve solo al audio desde donde iba. Si la canción ya está descargada, el cambio es al instante." /></span>
+            <div className="flex items-center shrink-0 -mr-2">
+              {onCast ? (
+                <button onClick={onCast} className={`w-11 h-11 flex items-center justify-center ${castDevice ? 'text-emerald-300' : 'text-white'}`} aria-label={castDevice ? `Sonando en ${castDevice}` : 'Escuchar en la TV'}>
+                  <Cast className="w-6 h-6" />
+                </button>
+              ) : (
+                <span className="w-11 h-11" aria-hidden />
+              )}
+              {!isLive ? (
+                <button onClick={() => setMenuOpen(true)} className="w-11 h-11 flex items-center justify-center text-white" aria-label="Más opciones: álbum, artista y discografía">
+                  <MoreVertical className="w-6 h-6" />
+                </button>
+              ) : (
+                <span className="w-11 h-11" aria-hidden />
+              )}
             </div>
-          )}
+          </div>
 
           {/* Portada: cuadrada y del tamaño que quepa (el resto del reproductor siempre a la vista) */}
           <div ref={coverBoxRef} className="mt-3 mb-3 flex-1 min-h-[96px] flex items-center justify-center">
@@ -389,52 +398,79 @@ export default function NowPlayingSheet({
             </div>
           </div>
 
-          {/* Título + favorito */}
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              {video.archiveRadio && (
-                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-violet-300">
-                  {video.fromLibrary ? '♥ De tu biblioteca · ' : ''}Radio de Internet Archive
-                </p>
-              )}
-              <h2 className="text-white text-[28px] leading-[34px] font-extrabold line-clamp-2">{songTitle}</h2>
-              <p className="text-slate-400 text-base truncate mt-1">{artist}</p>
-              {!isLive && artist && <FollowByName name={artist} onNavigate={onNavigate} />}
-            </div>
-            {!isLive && (
-              <button
-                onClick={() => setMenuOpen(true)}
-                className="shrink-0 w-12 h-12 rounded-full bg-surface-2/70 border border-white/8 flex items-center justify-center text-slate-300"
-                aria-label="Más opciones: álbum, artista y discografía"
-              >
-                <MoreVertical className="w-5 h-5" />
-              </button>
+          {/* Título (la flecha abre «Sobre la canción y el artista») */}
+          <div className="min-w-0">
+            {video.archiveRadio && (
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+                {video.fromLibrary ? '♥ De tu biblioteca · ' : ''}Radio de Internet Archive
+              </p>
             )}
             <button
-              onClick={() => (isLive ? toggleFavoriteRadio(video) : toggleSaved(video))}
-              className={`shrink-0 w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
-                isSaved
-                  ? 'bg-violet-500/20 border-violet-400/40 text-violet-300'
-                  : 'bg-surface-2/70 border-white/8 text-slate-300'
-              }`}
-              aria-label={isSaved ? 'Quitar de guardadas' : 'Guardar'}
-              aria-pressed={isSaved}
+              onClick={() => !isLive && artist && setInfoOpen(true)}
+              className="max-w-full flex items-center gap-1.5 text-left"
+              aria-label={isLive ? songTitle : `${songTitle}: sobre la canción y ${artist}`}
             >
-              <Heart className={`w-5 h-5 ${isSaved ? 'fill-violet-300' : ''}`} />
+              <h2 className="min-w-0 text-white text-[26px] leading-[32px] font-extrabold truncate">{songTitle}</h2>
+              {!isLive && artist && <ChevronRight className="w-6 h-6 text-slate-300 shrink-0" />}
             </button>
+            <p className="text-slate-400 text-base truncate">{artist}</p>
           </div>
 
-          {/* Visualizador */}
-          <div className="flex items-end justify-between gap-1 h-8 mt-3" aria-hidden>
-            {BARS.map((h, i) => (
-              <span
-                key={i}
-                className={`w-1 rounded-full origin-bottom ${
-                  i / BARS.length <= value ? (i % 3 === 1 ? 'bg-emerald-400' : 'bg-violet-400') : 'bg-white/15'
-                } ${isPlaying ? 'animate-eq' : ''}`}
-                style={{ height: `${h}%`, animationDelay: `${(i % 6) * 120}ms` }}
-              />
-            ))}
+          {/* Fila de botones como en YouTube Music (se desliza hacia el lado) */}
+          <div className="mt-3 -mx-5 px-5 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {isLive ? (
+              <button onClick={() => toggleFavoriteRadio(video)} className={chip} aria-pressed={isSaved}>
+                <Heart className={`w-5 h-5 ${isSaved ? 'fill-violet-300 text-violet-300' : ''}`} /> {isSaved ? 'Favorita' : 'Agregar a favoritas'}
+              </button>
+            ) : (
+              <>
+                <div className="shrink-0 h-10 inline-flex items-center rounded-full bg-white/10 text-white text-sm font-semibold">
+                  <button
+                    onClick={() => toggleSaved(video)}
+                    className="h-10 pl-4 pr-3 inline-flex items-center gap-2"
+                    aria-pressed={isSaved}
+                    aria-label={isSaved ? 'Quitar de Me gusta' : 'Me gusta'}
+                  >
+                    <ThumbsUp className={`w-5 h-5 ${isSaved ? 'fill-white' : ''}`} />
+                    {ytSocial?.likes ? compactNum(ytSocial.likes + (isSaved ? 1 : 0)) : isSaved ? 'Te gusta' : 'Me gusta'}
+                  </button>
+                  <span className="w-px h-5 bg-white/25" aria-hidden />
+                  <button
+                    onClick={() => {
+                      if (isSaved) toggleSaved(video)
+                      playNext()
+                    }}
+                    className="h-10 pl-3 pr-4 inline-flex items-center"
+                    aria-label="No me gusta (pasa a la siguiente)"
+                    title="No me gusta (pasa a la siguiente)"
+                  >
+                    <ThumbsDown className="w-5 h-5" />
+                  </button>
+                </div>
+                <button onClick={() => setLyricsOpen(true)} className={chip}>
+                  <Quote className="w-5 h-5" /> Letra
+                </button>
+                <button onClick={() => setCommentsOpen(true)} className={chip} aria-label="Comentarios">
+                  <MessageSquareText className="w-5 h-5" />
+                  {ytSocial?.commentCount ? compactNum(ytSocial.commentCount) : 'Comentarios'}
+                </button>
+                <button onClick={() => usePlaylistStore.getState().openAdd([video])} className={chip}>
+                  <ListPlus className="w-5 h-5" /> Guardar
+                </button>
+                <button onClick={handleShare} className={chip}>
+                  {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />} {copied ? 'Copiado' : 'Compartir'}
+                </button>
+                <SongDownloadButton video={video} className="!shrink-0 !h-10 !py-0 !px-4 !rounded-full !bg-white/10 !border-transparent !text-white !font-sans whitespace-nowrap" />
+              </>
+            )}
+            <button onClick={onOpenQueue} className={chip}>
+              <ListMusic className="w-5 h-5" /> Cola{queue.length > 0 ? ` · ${queue.length > 999 ? '999+' : queue.length}` : ''}
+            </button>
+            {!isLive && (
+              <button onClick={() => useEqStore.getState().setOpen(true)} className={`${chip} ${eqOn ? '!text-emerald-300' : ''}`}>
+                <SlidersHorizontal className="w-5 h-5" /> Ecualizador
+              </button>
+            )}
           </div>
 
           {/* Progreso (las radios en vivo no tienen duración) */}
@@ -446,7 +482,7 @@ export default function NowPlayingSheet({
               </p>
             </div>
           ) : (
-          <div className="mt-3">
+          <div className="mt-4">
             <div className="relative h-6 flex items-center group">
               <div className="absolute inset-x-0 h-1 group-active:h-1.5 rounded-full bg-white/12 overflow-hidden transition-all">
                 <div
@@ -480,7 +516,7 @@ export default function NowPlayingSheet({
             </div>
             <div className="flex justify-between text-xs text-slate-400 font-mono mt-1">
               <span>{formatTime(elapsed)}</span>
-              <span>-{formatTime(Math.max(0, duration - elapsed))}</span>
+              <span>{formatTime(duration)}</span>
             </div>
           </div>
           )}
@@ -488,8 +524,8 @@ export default function NowPlayingSheet({
           {/* Controles */}
           <div className="flex items-center justify-between mt-2">
             <button onClick={toggleShuffle} className={sideBtn(shuffle)} aria-label="Mezclar" aria-pressed={shuffle}>
-              <Shuffle className="w-5 h-5" />
-              
+              <Shuffle className="w-6 h-6" />
+              {shuffle && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-current" />}
             </button>
             <button onClick={playPrev} className="w-14 h-14 flex items-center justify-center text-white" aria-label="Anterior">
               <SkipBack className="w-7 h-7 fill-white" />
@@ -520,8 +556,8 @@ export default function NowPlayingSheet({
               className={sideBtn(repeatMode !== 'off')}
               aria-label={repeatMode === 'one' ? 'Repetir una' : repeatMode === 'all' ? 'Repetir todo' : 'Repetir'}
             >
-              {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
-              
+              {repeatMode === 'one' ? <Repeat1 className="w-6 h-6" /> : <Repeat className="w-6 h-6" />}
+              {repeatMode !== 'off' && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-current" />}
             </button>
           </div>
 
@@ -568,50 +604,11 @@ export default function NowPlayingSheet({
             </div>
           ) : null}
 
-          {/* Acciones: solo íconos, en una fila (el nombre aparece al mantener o en el lector de pantalla) */}
-          <div className={`${castDevice ? 'mt-3' : 'mt-4'} flex items-center justify-between gap-2`}>
-            {onCast && (
-              <IconAction label={castDevice ? `Sonando en ${castDevice}` : 'Escuchar en la TV'} onClick={onCast} active={!!castDevice}>
-                <Cast className="w-5 h-5" />
-              </IconAction>
-            )}
-            {!isLive && (
-              <IconAction label={copied ? 'Enlace copiado' : 'Compartir'} onClick={handleShare} active={copied}>
-                {copied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
-              </IconAction>
-            )}
-            {onWatchVideo && (
-              <IconAction label="Ver el video" onClick={onWatchVideo}>
-                <MonitorPlay className="w-5 h-5" />
-              </IconAction>
-            )}
-            <IconAction label={`Cola (${queue.length})`} onClick={onOpenQueue}>
-              <ListMusic className="w-5 h-5" />
-              {queue.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-violet-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {queue.length > 999 ? '999+' : queue.length}
-                </span>
-              )}
-            </IconAction>
-            {!isLive && <SongDownloadButton video={video} compact />}
-            {!isLive && (
-              <IconAction label={eqOn ? 'Ecualizador · activo' : 'Ecualizador'} onClick={() => useEqStore.getState().setOpen(true)} active={eqOn}>
-                <SlidersHorizontal className="w-5 h-5" />
-              </IconAction>
-            )}
-          </div>
-
-          {/* Sobre el artista y comentarios: en una ventana aparte (el reproductor queda entero a la vista) */}
+          {/* Abajo, como en YouTube Music: deslizar o tocar abre lo de la canción y el artista */}
           {!isLive && artist && (
-            <button
-              onClick={() => setInfoOpen(true)}
-              className="mt-3 w-full h-11 shrink-0 flex items-center gap-2 rounded-2xl bg-surface-1/80 border border-white/8 px-4 text-left text-sm text-slate-200"
-            >
-              <Info className="w-4 h-4 text-violet-300 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
-                Sobre la canción, <b className="text-white font-semibold">{artist}</b> y comentarios
-              </span>
-              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+            <button onClick={() => setInfoOpen(true)} className="mt-3 shrink-0 w-full flex flex-col items-center gap-2 pt-1 pb-1" aria-label={`Sobre la canción y ${artist}`}>
+              <span className="w-10 h-1 rounded-full bg-white/30" aria-hidden />
+              <span className="max-w-full truncate text-white text-[15px] font-semibold">{artist}</span>
             </button>
           )}
         </div>
@@ -620,8 +617,7 @@ export default function NowPlayingSheet({
         <ArtistInfoModal onClose={() => setInfoOpen(false)} title={artist}>
           {/* Acerca de esta canción: su historia, inspiración, letra o grabación */}
           <SongAboutCard title={songTitle} artist={artist} className="mb-4" />
-          {/* Me gusta y comentarios: los de la app (todos los ven) y, para mostrar, los de YouTube y Deezer */}
-          <SocialPanel item={ytIdOf(video) || video.id} ytId={ytIdOf(video) || undefined} artist={artist} />
+          {!isLive && artist && <FollowByName name={artist} onNavigate={(href: string) => (setInfoOpen(false), onNavigate(href))} />}
           {/* Sobre el artista (y el disco): Wikipedia y MusicBrainz, de cualquier canción */}
           <ArtistAboutCard
             artist={artist}
@@ -633,6 +629,19 @@ export default function NowPlayingSheet({
             }}
           />
         </ArtistInfoModal>
+      )}
+      {commentsOpen && !isLive && (
+        <CommentsSheet
+          item={ytIdOf(video) || video.id}
+          ytId={ytIdOf(video) || undefined}
+          title={songTitle}
+          artist={artist}
+          thumbnail={video.thumbnail}
+          isPlaying={isPlaying}
+          onTogglePlay={togglePlay}
+          onCast={onCast}
+          onClose={() => setCommentsOpen(false)}
+        />
       )}
       {lyricsOpen && !isLive && <LyricsSheet artist={artist} title={songTitle} onClose={() => setLyricsOpen(false)} />}
       {menuOpen && !isLive && (
@@ -661,21 +670,5 @@ function ArtistInfoModal({ title, onClose, children }: { title: string; onClose:
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(env(safe-area-inset-bottom),20px)]">{children}</div>
       </div>
     </div>
-  )
-}
-
-/** Botón redondo de solo ícono del reproductor grande (verde cuando está activo) */
-function IconAction({ label, onClick, active = false, children }: { label: string; onClick?: () => void; active?: boolean; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className={`relative w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
-        active ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300' : 'bg-surface-1/80 border-white/8 text-slate-200 hover:text-white hover:border-violet-400/40'
-      }`}
-    >
-      {children}
-    </button>
   )
 }

@@ -11,7 +11,7 @@ const done = new Map<string, string[]>()
 
 /** Traduce varios textos de una vez (pocas consultas): primero desde el propio dispositivo (no gasta
  * el servidor) y si no se puede, por el servidor. Si al volver no calzan las partes, uno por uno */
-async function translateAll(items: string[], to: string): Promise<string[]> {
+export async function translateAll(items: string[], to: string): Promise<string[]> {
   const one = async (text: string) => {
     try {
       return (await translateText(text, to)).text
