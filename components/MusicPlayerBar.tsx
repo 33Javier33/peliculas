@@ -1239,6 +1239,28 @@ export default function MusicPlayerBar() {
     const st = useMusicStore.getState()
     const cur = st.queue[st.currentIndex]
     if (!cur || cur.streamUrl || cur.pending || isLocalTrack(cur.id)) return
+    // Disco de archive.org (radios y discos de Internet Archive): el teléfono deja listo su comienzo
+    // (antes no se preparaba y al dar play se pedía desde cero a archive.org, que es lento), y
+    // también el de la que sigue
+    if (cur.audioUrl && !convertedYtId(cur.audioUrl)) {
+      if (useOfflineStore.getState().items[cur.audioUrl]) return
+      nativePrefetchFile(cur.audioUrl)
+      // Suena directo desde archive.org: se empieza a bajar ya (lo mismo que se hace con la que sigue),
+      // así al dar play no espera la conexión ni el desvío de archive.org a su servidor
+      if (/^https?:\/\//.test(cur.audioUrl)) {
+        const warm = new Audio()
+        warm.preload = 'auto'
+        warm.muted = true
+        warm.src = cur.audioUrl
+        setTimeout(() => {
+          warm.removeAttribute('src')
+          warm.load()
+        }, 90000)
+      }
+      const next = st.queue[st.currentIndex + 1]
+      if (next?.audioUrl && !convertedYtId(next.audioUrl)) setTimeout(() => nativePrefetchFile(next.audioUrl!), 1500)
+      return
+    }
     const yt = (cur.audioUrl && convertedYtId(cur.audioUrl)) || (!cur.audioUrl ? ytIdOf(cur) : null)
     if (yt && !nativePrefetch(yt)) loadAudioCandidates(yt).catch(() => [])
   }, [hydratedForWarm])
