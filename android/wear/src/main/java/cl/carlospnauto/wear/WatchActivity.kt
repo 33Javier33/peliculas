@@ -239,6 +239,17 @@ private fun NowScreen(onBrowse: () -> Unit, onVolume: () -> Unit, onQueue: () ->
     val ctx = LocalContext.current
     // Estilo Retro LCD (se elige en el menú): otra pantalla con los mismos controles
     val style by AppStyle.style.collectAsState()
+    // Estilo Moderno (pantalla negra con el anillo de avance alrededor de la carátula)
+    if (style == 2) {
+        ModernNowScreen(onBrowse, onQueue) {
+            when (PhoneLink.link.collectAsState().value) {
+                Link.AppClosed -> Notice("Abre la app en el teléfono", "Abrir en el teléfono") { openOnPhone(ctx) }
+                Link.NoPhone -> Notice("Sin conexión con el teléfono", "Reintentar") { PhoneLink.retry(ctx) }
+                else -> Notice("Abre ${ctx.getString(R.string.app_name)} en el teléfono y vuelve a intentar", "Abrir en el teléfono") { openOnPhone(ctx); PhoneLink.retry(ctx) }
+            }
+        }
+        return
+    }
     if (style == 1) {
         val link by PhoneLink.link.collectAsState()
         RetroNowScreen(onBrowse, onVolume, onQueue, onVideo) {
@@ -506,8 +517,8 @@ private fun HomeScreen(nav: (String) -> Unit, played: () -> Unit) {
             item { ListHeader { Text("Estilo") } }
             item {
                 val style by AppStyle.style.collectAsState()
-                Entry(icon = R.drawable.ic_bars, title = "Pantalla: ${if (style == 1) "Retro LCD" else "Moderna"}", sub = "Toca para cambiar") {
-                    AppStyle.setStyle(ctx, if (style == 1) 0 else 1)
+                Entry(icon = R.drawable.ic_bars, title = "Pantalla: ${AppStyle.NAMES[style.coerceIn(0, 2)]}", sub = "Toca para cambiar") {
+                    AppStyle.setStyle(ctx, (style + 1) % 3)
                 }
             }
             item {

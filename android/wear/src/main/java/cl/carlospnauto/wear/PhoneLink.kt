@@ -213,6 +213,30 @@ object PhoneLink : MessageClient.OnMessageReceivedListener {
         cmd(c, if (up) "vol+" else "vol-")
     }
 
+    /** Aleatorio y repetición de la música del teléfono (los informa la app con "/cpn/modes") */
+    data class Modes(val shuffle: Boolean = false, val repeat: String = "off")
+    private val _modes = MutableStateFlow(Modes())
+    val modes: StateFlow<Modes> = _modes
+
+    fun askModes(c: Context) = cmd(c, "mode") { put("op", "get") }
+
+    fun toggleShuffle(c: Context) {
+        _modes.value = _modes.value.copy(shuffle = !_modes.value.shuffle)
+        cmd(c, "mode") { put("op", "shuffle") }
+    }
+
+    fun cycleRepeat(c: Context) {
+        val m = _modes.value
+        _modes.value = m.copy(repeat = when (m.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" })
+        cmd(c, "mode") { put("op", "repeat") }
+    }
+
+    /** Ir a un segundo de la canción (tocando o arrastrando el anillo) */
+    fun seek(c: Context, ms: Long) {
+        _now.value = _now.value.let { it.copy(positionMs = ms, startedAt = System.currentTimeMillis()) }
+        cmd(c, "seek") { put("ms", ms) }
+    }
+
     fun volumeSet(c: Context, v: Int) {
         _volume.value?.let { (_, max) -> _volume.value = v.coerceIn(0, max) to max }
         cmd(c, "vol") { put("v", v) }
@@ -282,6 +306,10 @@ object PhoneLink : MessageClient.OnMessageReceivedListener {
                     o.optString("id"), o.optString("url"), o.optString("ua"), o.optString("lan"), o.optDouble("at", 0.0), o.optString("title"),
                     o.optString("audio"), o.optString("aua"), o.optString("lanAudio"),
                 )
+            }
+            "/cpn/modes" -> {
+                val o = runCatching { JSONObject(text) }.getOrNull() ?: return
+                _modes.value = Modes(o.optBoolean("shuffle"), o.optString("repeat", "off"))
             }
             "/cpn/played" -> {
                 _busy.value = false
