@@ -2645,11 +2645,16 @@ export default function MusicPlayerBar() {
   // Lo que eligió la persona (Canción o Video): vale para TODAS las que siguen. Si un video no llega
   // a la TV, ese tema va como canción, pero el siguiente vuelve a ir como video
   const castPreferVideoRef = useRef(false)
+  // Lo que se ve en el botón Canción / Video mientras se transmite (antes quedaba en «Canción»)
+  const [castVideoOn, setCastVideoOn] = useState(false)
+  // Video que ya se reintentó en la TV (al primer error se vuelve a intentar como video)
+  const castRetriedRef = useRef<string | null>(null)
   const castTrack = useCallback((position = 0, asVideo = castPreferVideoRef.current, remember = true) => {
     const st = useMusicStore.getState()
     const v = st.queue[st.currentIndex]
     if (!v) return
     castAsVideoRef.current = asVideo
+    setCastVideoOn(asVideo)
     if (remember) castPreferVideoRef.current = asVideo
     // La barra empieza de cero con el tema nuevo (no con la posición del anterior)
     tvSync.pos = 0
@@ -2672,14 +2677,34 @@ export default function MusicPlayerBar() {
     const id = window.setTimeout(() => {
       const st = useCastStore.getState().tvState
       if ((st !== 'loading' && st !== 'error') || !castAsVideoRef.current) return
+      // Primer error de este video: se intenta de nuevo como video (a veces el teléfono aún lo
+      // estaba preparando); recién al segundo, la música
+      const ms = useMusicStore.getState()
+      const cid = ms.queue[ms.currentIndex]?.id ?? ''
+      if (castRetriedRef.current !== cid) {
+        castRetriedRef.current = cid
+        castTrack(tvSyncPos(), true, false)
+        return
+      }
       castAsVideoRef.current = false
       // (solo este tema: la elección de ver videos se mantiene para los que siguen)
       castTrack(tvSyncPos(), false, false)
       setTvNotice('El video no llegó a la TV: sigue la música')
       window.setTimeout(() => setTvNotice(null), 6000)
-    }, tvState === 'error' ? 300 : 30000)
+    }, tvState === 'error' ? 1500 : 45000)
     return () => window.clearTimeout(id)
   }, [castingMusic, tvState, castTrack])
+  // Viendo videos en la TV: mientras suena uno, el teléfono deja listo el video del siguiente (así
+  // al cambiar de canción la TV no se queda esperando y no termina pasando a solo audio)
+  useEffect(() => {
+    if (!castingMusic || tvState !== 'playing' || !castPreferVideoRef.current) return
+    const st = useMusicStore.getState()
+    const next = ytIdOf(st.queue[st.currentIndex + 1])
+    const base = getNative()?.audioBase?.()
+    if (!next || !base) return
+    const t = window.setTimeout(() => fetch(`${base}/d/${next}.mpd`, { cache: 'no-store' }).catch(() => {}), 4000)
+    return () => window.clearTimeout(t)
+  }, [castingMusic, tvState, currentId])
 
   // Elegir dónde transmitir: Chromecast / Google TV (la TV reproduce sola) o duplicar la pantalla
   const [canCast, setCanCast] = useState(false)
@@ -2977,7 +3002,7 @@ export default function MusicPlayerBar() {
           queueFromFullRef.current = true
           if (!useMusicStore.getState().isQueueOpen) toggleQueue()
         }}
-        onWatchVideo={canWatchVideo ? (castingMusic ? () => castTrack(tvSyncPos(), true) : showInline) : undefined}
+        onWatchVideo={canWatchVideo ? (castingMusic ? () => !castVideoOn && castTrack(tvSyncPos(), true) : showInline) : undefined}
         inline={isFullOpen && inline?.place !== 'float' ? inline : null}
         onInlineNativeFail={nativeVideoFailed}
         onInlineFloat={() => {
@@ -3010,7 +3035,7 @@ export default function MusicPlayerBar() {
           nativeCastStop()
           setIsPlaying(true)
         }}
-        videoOn={asVideo && !useAudio}
+        videoOn={castingMusic ? castVideoOn : asVideo && !useAudio}
         onSongOnly={() => {
           // «Canción» es una elección que se respeta: se apaga «Ver siempre el video» (las que
           // siguen también van como canción) y, si se veía el video, sigue solo el audio desde el
