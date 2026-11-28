@@ -73,6 +73,8 @@ object AppStyle {
         "Rojo" to Color(0xFFFF5050),
         "Blanco" to Color(0xFFF2F2EC),
     )
+    /** Estilos de la pantalla Sonando: Clásica (con la carátula de fondo), Retro LCD y Moderna (anillo) */
+    val NAMES = listOf("Clásica", "Retro LCD", "Moderna")
     private val _style = MutableStateFlow(0)
     val style: StateFlow<Int> = _style
     private val _color = MutableStateFlow(0)
@@ -367,7 +369,7 @@ fun RetroMenuScreen(nav: (String) -> Unit, played: () -> Unit, search: () -> Uni
             }
             item { MenuRow(R.drawable.ic_watch, "Esferas", acc, "Instalar y actualizar") { nav("faces") } }
             item { Text("ESTILO", color = acc, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) }
-            item { MenuRow(R.drawable.ic_bars, "Pantalla: ${if (style == 1) "Retro LCD" else "Moderna"}", acc, "Toca para cambiar") { AppStyle.setStyle(ctx, if (style == 1) 0 else 1) } }
+            item { MenuRow(R.drawable.ic_bars, "Pantalla: ${AppStyle.NAMES[style.coerceIn(0, 2)]}", acc, "Toca para cambiar") { AppStyle.setStyle(ctx, (style + 1) % 3) } }
             item { MenuRow(R.drawable.ic_bars, "Color: ${AppStyle.COLORS[colorIdx].first}", acc, "Toca para cambiar") { AppStyle.nextColor(ctx) } }
             item {
                 val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }

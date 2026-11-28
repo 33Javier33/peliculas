@@ -19,7 +19,9 @@ import { ytIdOf } from '@/lib/pip'
 // Llega por window.__cpnWear({ a, k, id }) y se responde con CPNNative.wearReply(ruta, json).
 
 interface WearCmd {
-  a: 'browse' | 'play' | 'search' | 'items' | 'video' | 'videoend'
+  a: 'browse' | 'play' | 'search' | 'items' | 'video' | 'videoend' | 'mode'
+  /** Aleatorio y repetición (estilo Moderno del reloj): get, shuffle o repeat */
+  op?: 'get' | 'shuffle' | 'repeat'
   k?: 'shuffle' | 'song' | 'playlist' | 'genre' | 'nts' | 'radio' | 'archive' | 'artist' | 'album' | 'mix' | 'queue' | 'yt'
   /** Segundo en que quedó el video del reloj (al cerrarlo, la canción sigue desde ahí) */
   at?: number
@@ -238,7 +240,14 @@ export default function WearBridge() {
             lib = { ...d, songs: d.songs.slice(0, n), artists: d.artists.slice(0, n), albums: d.albums.slice(0, n), playlists: d.playlists.slice(0, n) }
           reply('/cpn/library', lib)
         })
-      else if (c.a === 'search' && c.q) searchMusic(c.q).then((results) => reply('/cpn/search', { q: c.q, results }))
+      else if (c.a === 'mode') {
+        // Aleatorio y repetir desde el reloj; siempre se responde cómo quedaron
+        const st = useMusicStore.getState()
+        if (c.op === 'shuffle') st.toggleShuffle()
+        else if (c.op === 'repeat') st.cycleRepeat()
+        const now = useMusicStore.getState()
+        reply('/cpn/modes', { shuffle: now.shuffle, repeat: now.repeatMode })
+      } else if (c.a === 'search' && c.q) searchMusic(c.q).then((results) => reply('/cpn/search', { q: c.q, results }))
       else if (c.a === 'video') {
         // Ver en el reloj el video de lo que suena: el teléfono se pausa y le pasa el video
         const st = useMusicStore.getState()
