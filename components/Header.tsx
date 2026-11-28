@@ -53,6 +53,7 @@ export default function Header() {
     ['/escuchar', 'Escuchar'],
     ['/search', 'Búsqueda'],
     ['/music/me-gusta', 'Tus me gusta'],
+    ['/music/radio', 'Radio del artista'],
     ['/music/comunidad', 'Comunidad'],
     ['/music/convertir', 'Convertir'],
     ['/music/bio', 'Historia'],

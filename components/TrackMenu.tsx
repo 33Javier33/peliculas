@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useSwipeDown } from '@/lib/use-swipe-down'
 import SheetHandle from '@/components/SheetHandle'
-import { Disc3, UserRound, Library, Loader2, X, ListPlus, Radio } from 'lucide-react'
+import { Disc3, UserRound, Library, Loader2, X, ListPlus, Radio, Users, Check } from 'lucide-react'
+import { startArtistRadio } from '@/lib/artist-radio'
 import { archiveItemOf } from '@/lib/archive-radio-client'
 import { ARCHIVE_RADIO_GENRES } from '@/components/ArchiveRadioSection'
 import { usePlaylistStore } from '@/store/playlistStore'
@@ -69,6 +70,15 @@ export default function TrackMenu({
     }
   }, [artist, title, archiveItem])
 
+  // Radio del artista (la canción que suena sigue; después viene la radio)
+  const radioArtist = info?.artist.name || artist
+  const [radioState, setRadioState] = useState<'idle' | 'loading' | 'done' | 'none'>('idle')
+  const playRadio = async () => {
+    setRadioState('loading')
+    const n = await startArtistRadio(radioArtist).catch(() => 0)
+    setRadioState(n ? 'done' : 'none')
+    if (n) setTimeout(onClose, 900)
+  }
   const go = (href: string) => {
     onClose()
     onNavigate(href)
@@ -105,6 +115,36 @@ export default function TrackMenu({
           </button>
         </div>
 
+        {!archiveItem && radioArtist && (
+          <>
+            <button className={item} disabled={radioState === 'loading'} onClick={playRadio}>
+              {radioState === 'loading' ? (
+                <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+              ) : radioState === 'done' ? (
+                <Check className="w-5 h-5 text-emerald-400" />
+              ) : (
+                <Radio className="w-5 h-5 text-violet-300" />
+              )}
+              <span className="min-w-0">
+                <span className="block font-semibold">Radio de {radioArtist}</span>
+                <span className="block text-slate-400 text-xs truncate">
+                  {radioState === 'done'
+                    ? 'Lista: después de esta canción viene la radio'
+                    : radioState === 'none'
+                      ? 'No se encontraron canciones para su radio'
+                      : 'Sus temas y de artistas parecidos, a continuación'}
+                </span>
+              </span>
+            </button>
+            <button className={item} onClick={() => go(`/music/radio?artist=${encodeURIComponent(radioArtist)}`)}>
+              <Users className="w-5 h-5 text-violet-300" />
+              <span className="min-w-0">
+                <span className="block font-semibold">Artistas similares y su género</span>
+                <span className="block text-slate-400 text-xs truncate">Página de la radio de {radioArtist}</span>
+              </span>
+            </button>
+          </>
+        )}
         <button
           className={item}
           onClick={() => {
