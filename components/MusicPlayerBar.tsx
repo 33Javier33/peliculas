@@ -1,4 +1,5 @@
 'use client'
+import { askAccount, countPlay, gateBlocks, isLimited, LIMITS } from '@/lib/account-gate'
 import { appBrand } from '@/lib/app-flavor'
 
 import { useShallow } from 'zustand/react/shallow'
@@ -621,6 +622,7 @@ export default function MusicPlayerBar() {
   // Segundo de la canción cuando se abrió el video (si el video no carga, no avanza y no hay otro)
   const inlineOpenedAtRef = useRef(0)
   const showInline = useCallback(() => {
+    if (gateBlocks('ver el video de la canción en el reproductor')) return
     const st = useMusicStore.getState()
     const id = ytIdOf(st.queue[st.currentIndex])
     if (!id) return
@@ -2473,8 +2475,10 @@ export default function MusicPlayerBar() {
         position: isLive ? undefined : time?.t,
         duration: isLive ? undefined : time?.d,
         liked: isCurrentSaved,
-        id: currentVideo?.id ?? '',
-        upcoming: upcomingForPhone(),
+        // Sin cuenta (modo limitado): el teléfono no puede seguir solo (widget, audífonos o
+        // notificación con la app cerrada)
+        id: isLimited() ? '' : currentVideo?.id ?? '',
+        upcoming: isLimited() ? [] : upcomingForPhone(),
       })
     }
     send()
@@ -2647,6 +2651,43 @@ export default function MusicPlayerBar() {
   const castPreferVideoRef = useRef(false)
   // Lo que se ve en el botón Canción / Video mientras se transmite (antes quedaba en «Canción»)
   const [castVideoOn, setCastVideoOn] = useState(false)
+  // ===== Sin cuenta (modo limitado) =====
+  // Tope diario de canciones: al pasarlo, se detiene y pide crear la cuenta
+  useEffect(() => {
+    if (!currentId || !isPlaying || countPlay(currentId)) return
+    setIsPlaying(false)
+    document.querySelectorAll('audio,video').forEach((a) => (a as HTMLMediaElement).pause())
+    askAccount(`seguir escuchando hoy: sin cuenta son ${LIMITS.songsPerDay} canciones al día`)
+  }, [currentId, isPlaying]) // eslint-disable-line react-hooks/exhaustive-deps
+  // App: sin cuenta no suena con la pantalla bloqueada ni fuera de la app
+  useEffect(() => {
+    if (!isNativeApp()) return
+    const onHide = () => {
+      if (document.visibilityState !== 'hidden' || !isLimited() || !useMusicStore.getState().isPlaying) return
+      useMusicStore.getState().setIsPlaying(false)
+      document.querySelectorAll('audio,video').forEach((a) => (a as HTMLMediaElement).pause())
+      try {
+        localStorage.setItem('cpn-gate-bg', '1')
+      } catch {}
+    }
+    const onShow = () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        if (localStorage.getItem('cpn-gate-bg') !== '1') return
+        localStorage.removeItem('cpn-gate-bg')
+      } catch {
+        return
+      }
+      askAccount('seguir escuchando con la pantalla bloqueada o fuera de la app')
+    }
+    // (en captura: antes que el traspaso al reproductor del teléfono)
+    document.addEventListener('visibilitychange', onHide, true)
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide, true)
+      document.removeEventListener('visibilitychange', onShow)
+    }
+  }, [])
   // Video que ya se reintentó en la TV (al primer error se vuelve a intentar como video)
   const castRetriedRef = useRef<string | null>(null)
   const castTrack = useCallback((position = 0, asVideo = castPreferVideoRef.current, remember = true) => {
@@ -2722,6 +2763,7 @@ export default function MusicPlayerBar() {
   }, [tvState])
   const castToTv = useCallback(() => {
     setTvPicker(false)
+    if (gateBlocks('transmitir a la TV')) return
     tvAskedRef.current = Date.now()
     castedIdRef.current = useMusicStore.getState().queue[useMusicStore.getState().currentIndex]?.id ?? null
     const el = playerRef.current as unknown as HTMLMediaElement | null
@@ -3029,7 +3071,7 @@ export default function MusicPlayerBar() {
           setInline(null)
           setVideoModal({ id: cur.id, title: v?.title ?? '', channelTitle: v?.channelTitle ?? '', startTime: inlineTimeRef.current })
         }}
-        onCast={canCast && currentVideo ? () => setTvPicker(true) : undefined}
+        onCast={canCast && currentVideo ? () => !gateBlocks('transmitir a la TV') && setTvPicker(true) : undefined}
         castDevice={castingMusic ? castDevice : null}
         onCastStop={() => {
           nativeCastStop()

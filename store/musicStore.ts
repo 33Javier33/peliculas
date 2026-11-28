@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { gateBlocks, LIMITS } from '@/lib/account-gate'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 import { decodeEntities, type MusicVideo } from '@/lib/youtube-music'
 import { smartShuffle } from '@/lib/smart-shuffle'
@@ -487,6 +488,8 @@ export const useMusicStore = create<MusicStore>()(
         if (saved.some((t) => t.id === video.id)) {
           set({ saved: saved.filter((t) => t.id !== video.id) })
         } else {
+          // Sin cuenta (modo limitado): Me gusta tiene tope
+          if (saved.length >= LIMITS.liked && gateBlocks(`guardar más de ${LIMITS.liked} canciones en Me gusta`)) return
           const meta = parseTrackMeta(video)
           const track: SavedTrack = { ...video, savedAt: Date.now(), artist: meta.artist, album: meta.album }
           set({ saved: [track, ...saved] })

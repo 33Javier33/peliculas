@@ -1,4 +1,5 @@
 import { isNativeApp, nativeAudioUrl } from '@/lib/native'
+import { gateBlocks } from '@/lib/account-gate'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import type { MusicVideo } from '@/lib/youtube-music'
@@ -214,6 +215,8 @@ export const useOfflineStore = create<OfflineState>()(
         })()
       },
       download: async (group, tracks, resuming = false) => {
+        // Sin cuenta (modo limitado): sin descargas nuevas
+        if (!resuming && gateBlocks('descargar canciones para escuchar sin internet')) return
         const list = tracks.filter((t) => canDownload(t) && !get().items[t.audioUrl!])
         // Ya se está descargando este grupo (p. ej. «Convertidas de YouTube» al bajar varios videos
         // seguidos): las nuevas se suman a la descarga en curso (antes se ignoraban)

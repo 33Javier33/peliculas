@@ -541,3 +541,23 @@ do $$ begin
   end if;
 end $$;
 grant execute on function public.uso_admin_resumen() to service_role;
+
+-- ===== v4: cuenta obligatoria =====
+-- Fecha de la primera conexión de un dispositivo (para el plazo sin cuenta: 30 días libres, luego
+-- limitado y a los 60 días solo con cuenta). Solo devuelve esa fecha, nada más de la tabla.
+create or replace function public.uso_alta(p_device text)
+returns timestamptz
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select primera_vez from public.uso_dispositivos where device = p_device
+$$;
+revoke all on function public.uso_alta(text) from public;
+grant execute on function public.uso_alta(text) to anon;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    grant execute on function public.uso_alta(text) to authenticated;
+  end if;
+end $$;

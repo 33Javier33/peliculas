@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { gateBlocks } from '@/lib/account-gate'
 import { persist, createJSONStorage } from 'zustand/middleware'
 
 // Artistas y grupos que sigue el usuario (datos de Deezer). Se guardan en el teléfono.
@@ -20,6 +21,8 @@ export const useFollowStore = create<FollowState>()(
       artists: [],
       toggleFollow: (a) => {
         const { artists } = get()
+        // Sin cuenta (modo limitado): no se siguen artistas nuevos (dejar de seguir, sí)
+        if (!artists.some((x) => x.id === a.id) && gateBlocks('seguir artistas')) return
         set({
           artists: artists.some((x) => x.id === a.id)
             ? artists.filter((x) => x.id !== a.id)

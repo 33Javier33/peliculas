@@ -1,5 +1,6 @@
 'use client'
 
+import { gateBlocks } from '@/lib/account-gate'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import { openFloat, closeFloat, floatingId } from '@/lib/float-window'
 import { isPhoneScreen, openMini } from '@/store/miniStore'
@@ -249,6 +250,7 @@ function YoutubePlayerInner({
   const tvSessionRef = useRef<any>(null) // eslint-disable-line @typescript-eslint/no-explicit-any
   const castToTv = async () => {
     setTvError('')
+    if (gateBlocks('transmitir a la TV')) return
     // App de Android: la TV se elige en la lista de la app y reproduce el video sola
     if (nativeCastAvailable()) {
       // TV ya conectada: va directo como parte de la música; si no, se elige la TV y al empezar se une

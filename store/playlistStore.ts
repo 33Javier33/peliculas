@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { gateBlocks, LIMITS } from '@/lib/account-gate'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import type { MusicVideo } from '@/lib/youtube-music'
 
@@ -42,6 +43,8 @@ export const usePlaylistStore = create<PlaylistState>()(
       openAdd: (tracks) => set({ pending: tracks.filter((t) => !t.streamUrl) }),
       closeAdd: () => set({ pending: null }),
       create: (name, tracks = []) => {
+        // Sin cuenta (modo limitado): pocas playlists
+        if (get().playlists.length >= LIMITS.playlists && gateBlocks(`crear más de ${LIMITS.playlists} playlists`)) return ''
         const id = `pl-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
         const now = Date.now()
         const seen = new Set<string>()
