@@ -11,6 +11,15 @@
 
     <!-- Ver las esferas instaladas (para pasarles lo que suena en el teléfono) -->
     <queries>
+        <!-- Instalador del sistema (para actualizar esta misma app) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
         <!-- Las dos apps del reloj (PulsoMedia y PulsoMusic): una puede instalar o actualizar la otra -->
         <package android:name="cl.carlospnauto.app" />
         <package android:name="cl.carlospnauto.music" />
@@ -52,6 +61,14 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/cpn/apkpart" />
             </intent-filter>
         </service>
+        <!-- Entrega el APK al instalador del sistema (actualizar esta misma app) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.archivos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/archivos" />
+        </provider>
         <activity
             android:name=".InstallActivity"
             android:exported="false"

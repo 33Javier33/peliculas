@@ -246,6 +246,14 @@ class InstallActivity : Activity() {
         // Al actualizarse a sí misma, Android cierra esta app: hay que abrirla de nuevo al terminar
         val self = f.name == WatchUpdate.apkName(this)
         status.text = if (self) "Instalando $label…\n\nLa app se cerrará sola al actualizarse; después ábrela de nuevo." else "Instalando $label…"
+        // Actualizar esta misma app: se le pasa el archivo al instalador del sistema (corre aparte, así
+        // la instalación sigue aunque Android cierre esta app, y si falla el sistema muestra el motivo).
+        // Antes se instalaba desde esta app y al cerrarse quedaba en «Actualizar» sin terminar.
+        if (self && systemInstall(f)) {
+            status.text = "Sigue en la pantalla del sistema: toca «Actualizar».\n\nLa app se cerrará sola al actualizarse; después ábrela de nuevo."
+            button("Cerrar") { finish() }
+            return
+        }
         thread {
             try {
                 val pi = packageManager.packageInstaller
@@ -267,6 +275,20 @@ class InstallActivity : Activity() {
             }
         }
     }
+
+    /** Abre el instalador del sistema con el APK (true si lo pudo abrir) */
+    private fun systemInstall(f: File): Boolean = runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.archivos", f)
+        @Suppress("DEPRECATION")
+        val i = Intent(Intent.ACTION_INSTALL_PACKAGE)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            .putExtra(Intent.EXTRA_RETURN_RESULT, false)
+        if (i.resolveActivity(packageManager) == null) return false
+        startActivity(i)
+        true
+    }.getOrDefault(false)
 
     private fun handleResult(intent: Intent) {
         if (intent.action != ACTION_RESULT) return

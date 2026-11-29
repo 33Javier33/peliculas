@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APK recibidos (para pasárselos al instalador del sistema al actualizar esta misma app) -->
+<paths>
+    <files-path name="recibidos" path="recibidos/" />
+</paths>
