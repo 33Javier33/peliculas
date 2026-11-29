@@ -74,7 +74,7 @@ object AppStyle {
         "Blanco" to Color(0xFFF2F2EC),
     )
     /** Estilos de la pantalla Sonando: Clásica (con la carátula de fondo), Retro LCD, Moderna (anillo) y Espectro (fondo de color y espectro) */
-    val NAMES = listOf("Clásica", "Retro LCD", "Moderna", "Espectro")
+    val NAMES = listOf("Clásica", "Retro LCD", "Moderna", "Espectro", "Dual")
     private val _style = MutableStateFlow(0)
     val style: StateFlow<Int> = _style
     private val _color = MutableStateFlow(0)

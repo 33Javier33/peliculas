@@ -100,6 +100,8 @@ fun spectrumPalette(): SpectrumPalette {
 }
 
 private val ModernGreen = Color(0xFF1ED760)
+/** Acento del estilo Dual (pantalla OLED) */
+val DualAccent = Color(0xFF00F5A0)
 private val Zinc400 = Color(0xFFA1A1AA)
 private val Zinc800 = Color(0xFF27272A)
 private val Zinc900 = Color(0xFF18181B)
@@ -109,6 +111,7 @@ private val Zinc900 = Color(0xFF18181B)
 fun skinAccent(): Color = when (skin()) {
     2 -> ModernGreen
     3 -> spectrumPalette().primary
+    4 -> DualAccent
     else -> Color(0xFF8B5CF6)
 }
 
@@ -171,8 +174,8 @@ fun SkinRow(title: String, sub: String?, accent: Boolean, leading: (@Composable 
     val s = skin()
     val acc = skinAccent()
     val shape = RoundedCornerShape(if (s == 3) 16.dp else 14.dp)
-    val bg = if (s == 3) Color.White.copy(alpha = if (accent) 0.16f else 0.07f) else if (accent) Color(0x331DB954) else Zinc900
-    val line = if (s == 3) Color.White.copy(alpha = if (accent) 0.32f else 0.13f) else if (accent) ModernGreen.copy(alpha = 0.6f) else Zinc800
+    val bg = if (s == 3) Color.White.copy(alpha = if (accent) 0.16f else 0.07f) else if (accent) acc.copy(alpha = 0.18f) else Zinc900
+    val line = if (s == 3) Color.White.copy(alpha = if (accent) 0.32f else 0.13f) else if (accent) acc.copy(alpha = 0.6f) else Zinc800
     Row(
         Modifier.fillMaxWidth().clip(shape).background(bg).border(1.dp, line, shape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

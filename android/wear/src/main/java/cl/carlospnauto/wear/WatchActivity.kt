@@ -241,6 +241,17 @@ private fun NowScreen(onBrowse: () -> Unit, onVolume: () -> Unit, onQueue: () ->
     val ctx = LocalContext.current
     // Estilo Retro LCD (se elige en el menú): otra pantalla con los mismos controles
     val style by AppStyle.style.collectAsState()
+    // Estilo Dual (capa OLED con pestañas y capa LCD de ahorro)
+    if (style == 4) {
+        DualNowScreen(onBrowse, onVolume, onQueue) {
+            when (PhoneLink.link.collectAsState().value) {
+                Link.AppClosed -> Notice("Abre la app en el teléfono", "Abrir en el teléfono") { openOnPhone(ctx) }
+                Link.NoPhone -> Notice("Sin conexión con el teléfono", "Reintentar") { PhoneLink.retry(ctx) }
+                else -> Notice("Abre ${ctx.getString(R.string.app_name)} en el teléfono y vuelve a intentar", "Abrir en el teléfono") { openOnPhone(ctx); PhoneLink.retry(ctx) }
+            }
+        }
+        return
+    }
     // Estilo Espectro (fondo de color de la canción, espectro alrededor y barra curva)
     if (style == 3) {
         SpectrumNowScreen(onBrowse, onVolume, onQueue, onVideo) {
