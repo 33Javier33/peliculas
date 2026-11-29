@@ -34,6 +34,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Indicators
@@ -80,7 +81,7 @@ object Config : FaceConfig {
         Spot(0.76f, -0.04f, Action.BATTERY, "Panel de batería", hit = 0.16f),
         Spot(0f, -0.60f, Action.ALARMS, "Caja de la fecha", hit = 0.22f),
     )
-    override val choices = listOf(THEME, COLON, SECONDS, AMB, Smooth.CHOICE)
+    override val choices = listOf(THEME, COLON, SECONDS, AMB, Smooth.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -337,16 +338,22 @@ class TacticRenderer(
         val dW = r * 0.215f
         val dT = r * 0.072f
         val dG = r * 0.035f
+        val customTime = TimeStyle.custom(context)
+        if (customTime) TimeStyle.draw(context, canvas, h, "%02d".format(t.minute), RectF(X(-0.78f), Y(0.22f) - dH, X(0.36f), Y(0.22f)), accent)
+        else {
         SquareDigits.draw(canvas, h, X(-0.27f), Y(0.22f) - dH, dW, dH, dT, dG, accent, alignRight = true)
         SquareDigits.draw(canvas, "%02d".format(t.minute), X(-0.15f), Y(0.22f) - dH, dW, dH, dT, dG, second, alignRight = false)
+        }
         // Dos puntos: el de arriba brilla (y parpadea si se eligió)
         val blinkOff = Choices.value(context, COLON) == 0 && t.second % 2 == 1 && !ambient
+        if (!customTime) {
         fill.color = if (blinkOff) second else accent
         if (!ambient && !blinkOff) fill.setShadowLayer(r * 0.04f, 0f, 0f, accent)
         canvas.drawRoundRect(RectF(X(-0.245f), Y(-0.11f), X(-0.175f), Y(-0.04f)), r * 0.012f, r * 0.012f, fill)
         fill.clearShadowLayer()
         fill.color = second
         canvas.drawRoundRect(RectF(X(-0.245f), Y(0.055f), X(-0.175f), Y(0.125f)), r * 0.012f, r * 0.012f, fill)
+        }
 
         if (simple) {
             Brand.draw(canvas, cx, cy + r * 0.45f, r * 0.03f, Color.DKGRAY)

@@ -38,6 +38,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Shortcuts
@@ -90,7 +91,7 @@ object Config : FaceConfig {
         Spot(0.47f, 0.63f, Action.MUSIC, "Acceso abajo a la derecha", hit = 0.10f),
         Spot(-0.47f, 0.63f, Action.ALARMS, "Acceso abajo a la izquierda", hit = 0.10f),
     )
-    override val choices = listOf(ACCENT, MINUTES, TICKS, AOD, Smooth.CHOICE)
+    override val choices = listOf(ACCENT, MINUTES, TICKS, AOD, Smooth.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -217,6 +218,8 @@ class InfoRenderer(
 
         // Hora (también en la pantalla siempre activa)
         val hour = if (is24) "%02d".format(t.hour) else (if (t.hour % 12 == 0) 12 else t.hour % 12).toString()
+        if (TimeStyle.custom(context)) TimeStyle.draw(context, canvas, hour, "%02d".format(t.minute), RectF(cx - r * 0.72f, cy - r * 0.24f, cx + r * 0.72f, cy + r * 0.23f), if (ambient) dimmed(accent) else accent)
+        else {
         big.textSize = r * 0.66f
         big.textAlign = Paint.Align.RIGHT
         big.color = if (ambient) dimmed(accent) else accent
@@ -227,6 +230,7 @@ class InfoRenderer(
         fill.color = if (ambient) Color.GRAY else Color.rgb(200, 200, 200)
         canvas.drawCircle(cx, cy - r * 0.06f, r * 0.024f, fill)
         canvas.drawCircle(cx, cy + r * 0.12f, r * 0.024f, fill)
+        }
 
         if (ambient && minimal) return
 

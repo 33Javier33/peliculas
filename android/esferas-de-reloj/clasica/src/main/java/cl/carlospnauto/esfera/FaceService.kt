@@ -40,6 +40,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.PhoneNow
@@ -110,7 +111,7 @@ object Config : FaceConfig {
         Spot(0.50f, 0.0f, Action.MUSIC, "Toque en los segundos", hit = 0.22f),
         Spot(0f, 0.79f, Action.BATTERY, "Toque en la batería", hit = 0.11f),
     )
-    override val choices = listOf(THEME, AOD, PLAYER, Smooth.CHOICE)
+    override val choices = listOf(THEME, AOD, PLAYER, Smooth.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -334,6 +335,12 @@ class ClassicRenderer(
         var gx = cx - totalW / 2
         val base = cy + r * 0.15f
         val capTop = base - dh
+        if (TimeStyle.custom(context)) {
+            // Otra forma de mostrar la hora; los segundos siguen chicos a la derecha
+            val withSec = groups.size == 3
+            TimeStyle.draw(context, canvas, groups[0], groups[1], RectF(cx - r * 0.70f, capTop, cx + (if (withSec) r * 0.40f else r * 0.70f), base), ink)
+            if (withSec) ThinDigits.draw(canvas, groups[2], cx + r * 0.46f, base - dh * 0.6f, dh * 0.6f, ink)
+        } else
         for ((i, g) in groups.withIndex()) {
             ThinDigits.draw(canvas, g, gx, capTop, dh, ink)
             gx += gw[i]

@@ -37,6 +37,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Indicators
@@ -112,7 +113,7 @@ object Config : FaceConfig {
         Spot(-0.40f, -0.49f, Action.SETTINGS, "Ritmo cardíaco (HR)", hit = 0.10f),
         Spot(0.40f, 0.50f, Action.BATTERY, "Distancia", hit = 0.10f),
     )
-    override val choices = listOf(SCREEN, THEME, SECONDS, DISTANCE, AMB, PhoneNow.CHOICE)
+    override val choices = listOf(SCREEN, THEME, SECONDS, DISTANCE, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -543,11 +544,14 @@ class LuminaRenderer(
         val dh = r * 0.30f
         val top = Y(0.005f)
         var x = X(-0.52f)
+        if (TimeStyle.custom(context)) TimeStyle.draw(context, canvas, h, m, RectF(X(-0.52f), top, X(0.31f), top + dh), ink, ghost)
+        else {
         Lcd.digit(canvas, h[0], x, top, dw, dh, ink, ghost); x += dw * 1.22f
         Lcd.digit(canvas, h[1], x, top, dw, dh, ink, ghost); x += dw * 1.22f
         Lcd.colon(canvas, x + dw * 0.18f, top, dh, r * 0.022f, ink); x += dw * 0.5f
         Lcd.digit(canvas, m[0], x, top, dw, dh, ink, ghost); x += dw * 1.22f
         Lcd.digit(canvas, m[1], x, top, dw, dh, ink, ghost)
+        }
         if (!(ambient && Choices.value(context, AMB) == 1) && Choices.value(context, SECONDS) == 0) {
             // En bajo consumo los segundos quedan en 00 (no se borran) y vuelven a correr al encender
             val s = if (ambient) "00" else "%02d".format(t.second)

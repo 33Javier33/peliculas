@@ -36,6 +36,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Lcd
@@ -86,7 +87,7 @@ object Config : FaceConfig {
         Spot(-0.77f, 0.27f, Action.ALARMS, "HORA (izquierda abajo)", hit = 0.11f),
         Spot(-0.28f, 0.55f, Action.TIMER, "Ícono de abajo", hit = 0.10f),
     )
-    override val choices = listOf(THEME, Smooth.CHOICE)
+    override val choices = listOf(THEME, Smooth.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -214,7 +215,9 @@ class LcdColorRenderer(
         // Hora grande con «8» apagados y dos puntos
         val is24 = DateFormat.is24HourFormat(context)
         val h = if (is24) "%02d".format(t.hour) else (if (t.hour % 12 == 0) 12 else t.hour % 12).toString()
-        Lcd.number(canvas, "$h:%02d".format(t.minute), cx + r * 0.33f, cy - r * 0.11f, r * 0.18f, r * 0.34f, r * 0.055f, 4, on, ghost)
+        // Otra forma de mostrar la hora (Personalizar → Números de la hora)
+        if (TimeStyle.custom(context)) TimeStyle.draw(context, canvas, h, "%02d".format(t.minute), RectF(cx - r * 0.56f, cy - r * 0.11f, cx + r * 0.33f, cy + r * 0.23f), on, ghost)
+        else Lcd.number(canvas, "$h:%02d".format(t.minute), cx + r * 0.33f, cy - r * 0.11f, r * 0.18f, r * 0.34f, r * 0.055f, 4, on, ghost)
 
         // Segundos: en bajo consumo quedan en 00 (no se borran)
         if (ambient) Lcd.number(canvas, "00", cx + r * 0.55f, cy + r * 0.09f, r * 0.08f, r * 0.14f, r * 0.02f, 2, on, ghost)

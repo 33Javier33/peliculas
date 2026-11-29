@@ -40,6 +40,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Lcd
@@ -90,7 +91,7 @@ object Config : FaceConfig {
         Spot(-0.86f, 0f, Action.MEDIA, "Puntos izquierdos", hit = 0.11f),
         Spot(0.86f, 0f, Action.MUSIC, "Puntos derechos", hit = 0.11f),
     )
-    override val choices = listOf(THEME)
+    override val choices = listOf(THEME, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -234,7 +235,8 @@ class LcdProRenderer(
         // Hora grande con «8» apagados
         val is24 = DateFormat.is24HourFormat(context)
         val h = if (is24) "%02d".format(t.hour) else (if (t.hour % 12 == 0) 12 else t.hour % 12).toString()
-        Lcd.number(canvas, "$h:%02d".format(t.minute), cx + r * 0.66f, cy - r * 0.36f, r * 0.13f, r * 0.27f, r * 0.045f, 4, on, ghost)
+        if (TimeStyle.custom(context)) TimeStyle.draw(context, canvas, h, "%02d".format(t.minute), RectF(cx - r * 0.06f, cy - r * 0.36f, cx + r * 0.66f, cy - r * 0.09f), on, ghost)
+        else Lcd.number(canvas, "$h:%02d".format(t.minute), cx + r * 0.66f, cy - r * 0.36f, r * 0.13f, r * 0.27f, r * 0.045f, 4, on, ghost)
 
         // Fila del medio: AM/PM, día, fecha y segundos
         text.textAlign = Paint.Align.LEFT

@@ -230,6 +230,9 @@ export interface WatchFaceDetail {
   customize: string[]
 }
 
+const TIME_STYLES =
+  'Números de la hora: los de la esfera o segmentos LCD inclinados o rectos, cuadrados, redondeados, matriz de puntos, delgados, gruesos o binario'
+
 const COMMON = [
   'Accesos que abren PulsoMedia, PulsoMusic, alarmas, temporizador, ajustes o batería (eliges cuál en cada lugar)',
   'Datos de los círculos o recuadros (clima, ritmo cardíaco, pasos, eventos…)',
@@ -274,40 +277,47 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
   info: {
     gallery: 4,
     long: 'Toda la información de un vistazo: fecha, próximo evento, fase lunar, día del año, semana, hora con segundos y zona horaria, batería con su barra, ritmo cardíaco, pasos con kilómetros y clima. La pantalla siempre activa puede ser mínima (solo la hora) o completa.',
-    customize: ['8 colores principales', 'Color de los minutos y de las marcas', 'Pantalla siempre activa: mínima o completa', 'Segundero suave o por segundos', ...COMMON],
+    customize: ['8 colores principales', 'Color de los minutos y de las marcas', 'Pantalla siempre activa: mínima o completa', 'Segundero suave o por segundos', TIME_STYLES,
+      ...COMMON],
   },
   clasica: {
     gallery: 3,
     long: 'Limpia y completa: humedad, clima y UV arriba; temperatura mínima, actual y máxima; día, mes, fecha y AM/PM; hora con segundos; próximo evento con fase lunar; hora mundial, ritmo cardíaco, pasos y batería. Un triángulo rojo recorre el borde con los segundos. Cuando suena PulsoMusic o PulsoMedia, el recuadro del evento muestra la canción con su avance y los botones ◄◄ ►‖ ►|.',
     customize: [
-      'Temperatura mínima, actual y máxima: cada una se elige en Personalizar (si el clima trae «máx/mín», se reparte solo a los lados)','16 temas (negro, blanco, grafito, azul noche, verde militar, arena, rojo vino, celeste, azul eléctrico, morado, menta, naranja, rosa, petróleo, café, gris perla)', 'Reproductor en el evento al sonar PulsoMusic, o apagado', 'Pantalla siempre activa completa (los segundos quedan quietos) o mínima', 'Segundero suave o por segundos', ...COMMON],
+      'Temperatura mínima, actual y máxima: cada una se elige en Personalizar (si el clima trae «máx/mín», se reparte solo a los lados)','16 temas (negro, blanco, grafito, azul noche, verde militar, arena, rojo vino, celeste, azul eléctrico, morado, menta, naranja, rosa, petróleo, café, gris perla)', 'Reproductor en el evento al sonar PulsoMusic, o apagado', 'Pantalla siempre activa completa (los segundos quedan quietos) o mínima', 'Segundero suave o por segundos', TIME_STYLES,
+      ...COMMON],
   },
   retro: {
     gallery: 3,
     long: 'Reloj digital retro de los 80 con pantalla de cristal líquido: dígitos de segmentos con sus «8» apagados, letras de puntos, marco curvo y botones rotulados. LIGHT ilumina la pantalla 3 segundos; SCH, TEL, ADJUST y MEMO abren lo que elijas. Con el diseño Gaming la pantalla es negra, con dígitos de color, ícono de señal, día y año en puntos, fecha y hora con segundos grandes; el marco es negro (sin luz alrededor) o del color que elijas.',
     customize: [
-      'Modo reproductor (opcional, apagado al instalar): al sonar PulsoMusic la pantalla muestra la canción, el artista, la barra y botones ◄ ►‖ ►|; tocar la pantalla cambia entre la vista normal y el reproductor','Diseño Clásico o Gaming', '7 colores del diseño Gaming', 'Marco Gaming: negro, gris, de color u oculto', 'Pantalla clásica gris, invertida o con luz azul', 'Color de los dígitos (invertida)', 'Frente a color o blanco y negro', 'Marco de colores u oculto', 'Temperatura de la batería (°C/°F) o del clima', ...COMMON],
+      'Modo reproductor (opcional, apagado al instalar): al sonar PulsoMusic la pantalla muestra la canción, el artista, la barra y botones ◄ ►‖ ►|; tocar la pantalla cambia entre la vista normal y el reproductor','Diseño Clásico o Gaming', '7 colores del diseño Gaming', 'Marco Gaming: negro, gris, de color u oculto', 'Pantalla clásica gris, invertida o con luz azul', 'Color de los dígitos (invertida)', 'Frente a color o blanco y negro', 'Marco de colores u oculto', 'Temperatura de la batería (°C/°F) o del clima', TIME_STYLES,
+      ...COMMON],
   },
   lcdcolor: {
     gallery: 4,
     long: 'Pantalla de cristal líquido de colores con hora grande y sus «8» apagados, barra de batería y de segundos, ritmo cardíaco, fecha, pasos y fase lunar. En pantalla siempre activa se vuelve oscura con segmentos claros.',
-    customize: ['12 temas (lila, rosa, fucsia, celeste, menta, ámbar, perla, verde clásico, naranja, rojo, noche, negro)', 'Segundero suave o por segundos', ...COMMON],
+    customize: ['12 temas (lila, rosa, fucsia, celeste, menta, ámbar, perla, verde clásico, naranja, rojo, noche, negro)', 'Segundero suave o por segundos', TIME_STYLES,
+      ...COMMON],
   },
   lcdpro: {
     gallery: 4,
     long: 'Pantalla de cristal líquido completa: amanecer/atardecer, batería, hora, día, fecha y segundos, con celdas de ritmo cardíaco, kilómetros y pasos. Arriba clima, sensación térmica y presión (la mide el reloj); abajo el próximo evento.',
-    customize: ['8 temas claros y oscuros', ...COMMON],
+    customize: ['8 temas claros y oscuros', TIME_STYLES,
+      ...COMMON],
   },
   databank: {
     gallery: 2,
     long: 'El reloj retro con el frente relleno de color y un halo de luz alrededor. Tiene todo lo de la Retro LCD: luz al tocar LIGHT, botones que abren lo que elijas, temperatura, pasos, batería y ritmo cardíaco. Con el diseño Calculadora la pantalla iluminada muestra la hora con la fecha al lado, y el teclado es una calculadora que funciona (suma, resta, multiplica y divide; toca la pantalla para volver a la hora). LIGHT, SCH y TEL siguen funcionando.',
     customize: [
-      'Modo reproductor (opcional, apagado al instalar): al sonar PulsoMusic la pantalla muestra la canción, el artista, la barra y botones ◄ ►‖ ►|; tocar la pantalla cambia entre la vista normal y el reproductor','Diseño Clásico o Calculadora', 'Pantalla de la calculadora: ámbar, gris, azul, verde o invertida', '6 colores de frente', '7 halos de luz (o sin halo)', 'Pantalla, dígitos, marco y frente a color o B/N', 'Temperatura de la batería o del clima', ...COMMON],
+      'Modo reproductor (opcional, apagado al instalar): al sonar PulsoMusic la pantalla muestra la canción, el artista, la barra y botones ◄ ►‖ ►|; tocar la pantalla cambia entre la vista normal y el reproductor','Diseño Clásico o Calculadora', 'Pantalla de la calculadora: ámbar, gris, azul, verde o invertida', '6 colores de frente', '7 halos de luz (o sin halo)', 'Pantalla, dígitos, marco y frente a color o B/N', 'Temperatura de la batería o del clima', TIME_STYLES,
+      ...COMMON],
   },
   lcdtotal: {
     gallery: 2,
     long: 'Toda la esfera es una pantalla de cristal líquido con luz de fondo (tócala y se ilumina más). Fecha en letras de segmentos con año, ALM, SIG y DST que se encienden de verdad (alarma puesta, conexión y horario de verano), caja de batería con forma de pila, hora grande con segundos y celdas de ritmo cardíaco y pasos.',
-    customize: ['8 pantallas (claras y en negativo)', '5 colores de luz de fondo', 'Segundos visibles u ocultos', 'Bajo consumo: esfera completa tenue o mínima', ...COMMON],
+    customize: ['8 pantallas (claras y en negativo)', '5 colores de luz de fondo', 'Segundos visibles u ocultos', 'Bajo consumo: esfera completa tenue o mínima', TIME_STYLES,
+      ...COMMON],
   },
   mundo: {
     gallery: 3,
@@ -322,6 +332,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Mapa con la noche (hora mundial) o solo el mapa',
       'Bajo consumo: esfera completa tenue o mínima',
       'Clima: elige el dato en Personalizar',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
@@ -337,6 +348,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Esquinas visibles u ocultas',
       'Bajo consumo: esfera completa oscura (segundos en 00) o solo la hora',
       'Notificaciones, pasos, ritmo, evento y clima: elige el dato en Personalizar',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
@@ -351,6 +363,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Modo reproductor (opcional): al sonar PulsoMusic la pantalla muestra la canción con sus botones',
       'Bajo consumo: esfera completa tenue (todo a la vista, los segundos quedan en 00 y vuelven a correr al encender) o solo la hora',
       'Pasos, ritmo, clima y eventos: elige el dato en Personalizar',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
@@ -365,6 +378,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Meta de pasos para la aguja: 6.000 a 15.000',
       'Bajo consumo: esfera completa tenue o solo la hora',
       'Clima, pasos, ritmo, calorías y distancia: elige el dato en Personalizar',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
@@ -391,6 +405,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Líneas de la franja: gris y bronce, del color de la hora o grises',
       'Dos puntos que pulsan o fijos',
       'Bajo consumo: esfera completa tenue (sin la columna de segundos) o mínima',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
@@ -404,6 +419,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Segundero suave o por segundos',
       'Bajo consumo: esfera completa tenue o mínima',
       'Clima: elige el dato en Personalizar',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
@@ -418,12 +434,14 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
       'Los cuatro datos de arriba y abajo (ritmo, su estado, pasos y distancia) se pueden cambiar por otros en Personalizar',
       'Distancia en kilómetros o millas',
       'Bajo consumo: esfera completa tenue o mínima',
+      TIME_STYLES,
       ...COMMON,
     ],
   },
   tactica: {
     gallery: 2,
     long: 'Estilo militar: caja de fecha sobre rejilla, ALM, SIG y DST reales, hora en números cuadrados en un panel con dos puntos que parpadean, segundos y AM/PM, panel de batería con pila de 6 barras, arcos de segundos y batería en el borde y cajas de ritmo cardíaco y pasos.',
-    customize: ['7 temas (caqui, desierto, ártico, rojo, verde, blanco, naranja)', 'Dos puntos que parpadean o fijos', 'Segundos visibles u ocultos', 'Bajo consumo: esfera completa tenue o mínima', 'Segundero suave o por segundos', ...COMMON],
+    customize: ['7 temas (caqui, desierto, ártico, rojo, verde, blanco, naranja)', 'Dos puntos que parpadean o fijos', 'Segundos visibles u ocultos', 'Bajo consumo: esfera completa tenue o mínima', 'Segundero suave o por segundos', TIME_STYLES,
+      ...COMMON],
   },
 }
