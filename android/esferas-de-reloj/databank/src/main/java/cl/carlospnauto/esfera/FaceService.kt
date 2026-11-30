@@ -40,6 +40,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Lcd
@@ -121,7 +122,7 @@ object Config : FaceConfig {
         Spot(-0.70f, -0.30f, Action.SETTINGS, "Botón ADJUST", hit = 0.09f),
         Spot(0.70f, 0.22f, Action.TIMER, "Botón MEMO", hit = 0.09f),
     )
-    override val choices = listOf(DESIGN, SCREEN, DIGITS, PLATE, HALO, FRONT, FRAME, TEMPERATURE, CALC_SCREEN, PhoneNow.CHOICE)
+    override val choices = listOf(DESIGN, SCREEN, DIGITS, PLATE, HALO, FRONT, FRAME, TEMPERATURE, CALC_SCREEN, PhoneNow.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -260,26 +261,33 @@ class RetroRenderer(
     }
 
     /**
-     * Marco del frente: esquinas amplias y redondeadas, costados apenas abombados y el borde de abajo
-     * curvo, siguiendo la esfera redonda (como el bisel de los relojes digitales retro).
+     * Frente: recto arriba y abajo, y los costados curvos siguiendo el borde de la pantalla (como un
+     * reloj redondo); las esquinas pasan suave de la recta a la curva.
      */
     private fun framePath(cx: Float, cy: Float, r: Float) {
-        val l = cx - r * 0.79f
-        val rt = cx + r * 0.79f
-        val top = cy - r * 0.65f
-        val bot = cy + r * 0.64f
-        val k1 = r * 0.22f
-        val k2 = r * 0.26f
+        val side = 0.92f
+        val topE = 0.65f
+        val botE = 0.64f
+        val sy = 0.50f
+        val ang = Math.toDegrees(kotlin.math.asin((sy / side).toDouble())).toFloat()
+        val sx = kotlin.math.sqrt(side * side - sy * sy)
+        val th = Math.toRadians(ang.toDouble())
+        fun corner(edge: Float) = sx - kotlin.math.sin(th).toFloat() * ((edge - sy) / kotlin.math.cos(th).toFloat())
+        val ct = corner(topE)
+        val cb = corner(botE)
+        fun X(v: Float) = cx + v * r
+        fun Y(v: Float) = cy + v * r
+        val oval = RectF(X(-side), Y(-side), X(side), Y(side))
         path.reset()
-        path.moveTo(l + k1, top)
-        path.quadTo(cx, top - r * 0.03f, rt - k1, top)
-        path.quadTo(rt, top, rt, top + k1)
-        path.quadTo(rt + r * 0.035f, cy, rt - r * 0.01f, bot - k2)
-        path.quadTo(rt - r * 0.03f, bot + r * 0.02f, rt - k2, bot + r * 0.035f)
-        path.quadTo(cx, bot + r * 0.10f, l + k2, bot + r * 0.035f)
-        path.quadTo(l + r * 0.03f, bot + r * 0.02f, l + r * 0.01f, bot - k2)
-        path.quadTo(l - r * 0.035f, cy, l, top + k1)
-        path.quadTo(l, top, l + k1, top)
+        path.moveTo(X(-(ct - 0.09f)), Y(-topE))
+        path.lineTo(X(ct - 0.09f), Y(-topE))
+        path.quadTo(X(ct), Y(-topE), X(sx), Y(-sy))
+        path.arcTo(oval, -ang, ang * 2, false)
+        path.quadTo(X(cb), Y(botE), X(cb - 0.09f), Y(botE))
+        path.lineTo(X(-(cb - 0.09f)), Y(botE))
+        path.quadTo(X(-cb), Y(botE), X(-sx), Y(sy))
+        path.arcTo(oval, 180f - ang, ang * 2, false)
+        path.quadTo(X(-ct), Y(-topE), X(-(ct - 0.09f)), Y(-topE))
         path.close()
     }
 
@@ -469,12 +477,15 @@ class RetroRenderer(
         val dh = r * 0.25f
         val y3 = cy + r * 0.035f
         val x0 = cx - r * 0.44f
+        val m = "%02d".format(t.minute)
+        if (TimeStyle.custom(context)) TimeStyle.draw(context, canvas, h, m, RectF(x0, y3, x0 + dw * 4.95f, y3 + dh), on, ghost)
+        else {
         Lcd.digit(canvas, h[0], x0, y3, dw, dh, on, ghost)
         Lcd.digit(canvas, h[1], x0 + dw * 1.2f, y3, dw, dh, on, ghost)
         Lcd.colon(canvas, x0 + dw * 2.42f, y3, dh, r * 0.018f, on)
-        val m = "%02d".format(t.minute)
         Lcd.digit(canvas, m[0], x0 + dw * 2.75f, y3, dw, dh, on, ghost)
         Lcd.digit(canvas, m[1], x0 + dw * 3.95f, y3, dw, dh, on, ghost)
+        }
         run {
             // En bajo consumo los segundos quedan en 00 (no se borran) y vuelven a correr al encender
             val s = if (ambient) "00" else "%02d".format(t.second)

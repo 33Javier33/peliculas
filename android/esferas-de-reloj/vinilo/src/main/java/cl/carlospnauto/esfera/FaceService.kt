@@ -40,6 +40,7 @@ import androidx.wear.watchface.style.CurrentUserStyleRepository
 import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.PhoneNow
@@ -95,7 +96,7 @@ object Config : FaceConfig {
         Spot(-0.55f, -0.61f, Action.BATTERY, "Batería", hit = 0.10f),
         Spot(0.55f, -0.67f, Action.ALARMS, "Luna y AM/PM", hit = 0.10f),
     )
-    override val choices = listOf(LABEL, INK, SPIN, SONG, GOAL, AMB)
+    override val choices = listOf(LABEL, INK, SPIN, SONG, GOAL, AMB, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -404,6 +405,13 @@ class VinylRenderer(
         var x = box.centerX() - total / 2
         val top = box.centerY() - dh / 2
         val ghost = a(ink, 24)
+        if (TimeStyle.custom(context)) {
+            TimeStyle.draw(context, canvas, h, m, RectF(box.left + r * 0.05f, top, box.right - r * 0.24f, top + dh), ink, ghost)
+            val sw = dw * 0.75f
+            val sx = box.right - r * 0.21f
+            seg(canvas, sc[0], sx, top + dh * 0.35f, sw, dh * 0.65f, ink, ghost)
+            seg(canvas, sc[1], sx + sw + gap, top + dh * 0.35f, sw, dh * 0.65f, ink, ghost)
+        } else
         for ((i, pair) in listOf(h, m, sc).withIndex()) {
             seg(canvas, pair[0], x, top, dw, dh, ink, ghost); x += dw + gap
             seg(canvas, pair[1], x, top, dw, dh, ink, ghost); x += dw

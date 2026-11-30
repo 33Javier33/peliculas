@@ -226,6 +226,8 @@ private fun Screens() {
 @Composable
 private fun ListPage(header: String, state: ScalingLazyListState, content: ScalingLazyListScope.() -> Unit) {
     if (retroOn()) return RetroListPage(header, state, content)
+    // Moderna y Espectro: las listas con el mismo diseño que su reproductor
+    if (skin() >= 2) return SkinListPage(header, state, content)
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
         ScalingLazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             item { ListHeader { Text(header, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) } }
@@ -239,6 +241,28 @@ private fun NowScreen(onBrowse: () -> Unit, onVolume: () -> Unit, onQueue: () ->
     val ctx = LocalContext.current
     // Estilo Retro LCD (se elige en el menú): otra pantalla con los mismos controles
     val style by AppStyle.style.collectAsState()
+    // Estilo Dual (capa OLED con pestañas y capa LCD de ahorro)
+    if (style == 4) {
+        DualNowScreen(onBrowse, onVolume, onQueue) {
+            when (PhoneLink.link.collectAsState().value) {
+                Link.AppClosed -> Notice("Abre la app en el teléfono", "Abrir en el teléfono") { openOnPhone(ctx) }
+                Link.NoPhone -> Notice("Sin conexión con el teléfono", "Reintentar") { PhoneLink.retry(ctx) }
+                else -> Notice("Abre ${ctx.getString(R.string.app_name)} en el teléfono y vuelve a intentar", "Abrir en el teléfono") { openOnPhone(ctx); PhoneLink.retry(ctx) }
+            }
+        }
+        return
+    }
+    // Estilo Espectro (fondo de color de la canción, espectro alrededor y barra curva)
+    if (style == 3) {
+        SpectrumNowScreen(onBrowse, onVolume, onQueue, onVideo) {
+            when (PhoneLink.link.collectAsState().value) {
+                Link.AppClosed -> Notice("Abre la app en el teléfono", "Abrir en el teléfono") { openOnPhone(ctx) }
+                Link.NoPhone -> Notice("Sin conexión con el teléfono", "Reintentar") { PhoneLink.retry(ctx) }
+                else -> Notice("Abre ${ctx.getString(R.string.app_name)} en el teléfono y vuelve a intentar", "Abrir en el teléfono") { openOnPhone(ctx); PhoneLink.retry(ctx) }
+            }
+        }
+        return
+    }
     // Estilo Moderno (pantalla negra con el anillo de avance alrededor de la carátula)
     if (style == 2) {
         ModernNowScreen(onBrowse, onQueue) {
@@ -385,6 +409,9 @@ private fun VolumeScreen() {
         PhoneLink.cmd(ctx, "vol")
     }
     if (retroOn()) return RetroVolume(focus)
+    // Moderna y Espectro: con su color (y en Espectro, su fondo)
+    val acc = if (skin() >= 2) skinAccent() else Violet
+    val sk = skin()
     Scaffold(timeText = { TimeText() }) {
         Box(
             Modifier
@@ -398,12 +425,13 @@ private fun VolumeScreen() {
                 .focusable(),
             contentAlignment = Alignment.Center,
         ) {
+            if (sk == 3) SpectrumBackground(false)
             val (v, max) = vol ?: (0 to 0)
             CircularProgressIndicator(
                 progress = if (max > 0) v.toFloat() / max else 0f,
                 modifier = Modifier.fillMaxSize().padding(4.dp),
                 strokeWidth = 8.dp,
-                indicatorColor = Violet,
+                indicatorColor = acc,
                 trackColor = Color(0x33FFFFFF),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -416,7 +444,7 @@ private fun VolumeScreen() {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Round(R.drawable.ic_minus, "Bajar volumen", 52) { PhoneLink.volumeStep(ctx, false) }
-                    Round(R.drawable.ic_plus, "Subir volumen", 52, Violet) { PhoneLink.volumeStep(ctx, true) }
+                    Round(R.drawable.ic_plus, "Subir volumen", 52, acc) { PhoneLink.volumeStep(ctx, true) }
                 }
             }
         }
@@ -479,8 +507,8 @@ private fun HomeScreen(nav: (String) -> Unit, played: () -> Unit) {
     val state = rememberScalingLazyListState()
     LaunchedEffect(Unit) { PhoneLink.browse(ctx) }
     val search = rememberSearch { nav("search") }
-    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
-        ScalingLazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+    val sk = skin()
+    val body: ScalingLazyListScope.() -> Unit = {
             // Arriba: buscar y biblioteca
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -499,26 +527,26 @@ private fun HomeScreen(nav: (String) -> Unit, played: () -> Unit) {
             }
             val mixes = lib?.mixes.orEmpty()
             if (mixes.isNotEmpty()) {
-                item { ListHeader { Text("Tus mezclas") } }
+                item { MenuHeader("Tus mezclas", sk) }
                 items(mixes.take(6)) { m -> Entry(img = m.img, title = m.title, sub = m.sub) { nav("group/mix/${Uri.encode(m.id)}") } }
             }
             val pls = lib?.playlists.orEmpty()
             if (pls.isNotEmpty()) {
-                item { ListHeader { Text("Tus playlists") } }
+                item { MenuHeader("Tus playlists", sk) }
                 items(pls.take(4)) { p -> Entry(img = p.img, title = p.title, sub = p.sub) { nav("group/playlist/${Uri.encode(p.id)}") } }
             }
-            item { ListHeader { Text("Radios") } }
+            item { MenuHeader("Radios", sk) }
             item { Entry(icon = R.drawable.ic_radio, title = "Radio por género", sub = "Internet Archive") { nav("list/genres") } }
             item { Entry(icon = R.drawable.ic_radio, title = "NTS Radio", sub = "En vivo y mixtapes") { nav("list/nts") } }
             item { Entry(icon = R.drawable.ic_heart, title = "Radios favoritas", sub = lib?.let { "${it.radios.size}" }) { nav("list/radios") } }
-            item { ListHeader { Text("Reloj") } }
+            item { MenuHeader("Reloj", sk) }
             item { Entry(icon = R.drawable.ic_watch, title = "Esferas", sub = "Instalar y actualizar") { nav("faces") } }
             // Estilo de la pantalla «Sonando»: Moderno (con la carátula) o Retro LCD
-            item { ListHeader { Text("Estilo") } }
+            item { MenuHeader("Estilo", sk) }
             item {
                 val style by AppStyle.style.collectAsState()
-                Entry(icon = R.drawable.ic_bars, title = "Pantalla: ${AppStyle.NAMES[style.coerceIn(0, 2)]}", sub = "Toca para cambiar") {
-                    AppStyle.setStyle(ctx, (style + 1) % 3)
+                Entry(icon = R.drawable.ic_bars, title = "Pantalla: ${AppStyle.NAMES[style.coerceIn(0, AppStyle.NAMES.size - 1)]}", sub = "Toca para cambiar") {
+                    AppStyle.setStyle(ctx, (style + 1) % AppStyle.NAMES.size)
                 }
             }
             item {
@@ -533,8 +561,18 @@ private fun HomeScreen(nav: (String) -> Unit, played: () -> Unit) {
                 }
                 Text("${ctx.getString(R.string.app_name)} reloj · versión $version", color = Grey, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             }
-        }
     }
+    // Moderna y Espectro: el menú con el mismo diseño que su reproductor
+    if (sk >= 2) SkinListPage("Menú", state, body)
+    else Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(state) }) {
+        ScalingLazyColumn(state = state, modifier = Modifier.fillMaxSize(), content = body)
+    }
+}
+
+/** Título de sección del menú (con el estilo elegido) */
+@Composable
+private fun MenuHeader(text: String, sk: Int) {
+    if (sk >= 2) SkinSection(text) else ListHeader { Text(text) }
 }
 
 @Composable
@@ -716,6 +754,7 @@ private val Grey = Color(0xFFB0B7C3)
 @Composable
 private fun Pill(icon: Int, label: String, color: Color = Color(0xFF2A2C3A), onClick: () -> Unit) {
     if (retroOn()) return RetroButton(icon, label, onClick)
+    if (skin() >= 2) return SkinPill(icon, label, color == Violet, onClick)
     Button(onClick = onClick, modifier = Modifier.size(width = 64.dp, height = 44.dp), colors = ButtonDefaults.buttonColors(backgroundColor = color)) {
         Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(22.dp))
     }
@@ -753,6 +792,14 @@ private fun Entry(
             else -> null
         }
         return RetroRow(title, sub, accent, leading, onClick)
+    }
+    if (skin() >= 2) {
+        val leading: (@Composable () -> Unit)? = when {
+            img.startsWith("http") -> { { Thumb(img, round) } }
+            icon != null -> { { SkinIcon(icon, accent) } }
+            else -> null
+        }
+        return SkinRow(title, sub, accent, leading, onClick)
     }
     val slot: (@Composable BoxScope.() -> Unit)? = when {
         img.startsWith("http") -> { { Thumb(img, round) } }

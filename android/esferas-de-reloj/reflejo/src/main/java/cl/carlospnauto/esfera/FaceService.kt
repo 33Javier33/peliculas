@@ -34,6 +34,7 @@ import androidx.wear.watchface.style.CurrentUserStyleRepository
 import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Lcd
@@ -93,7 +94,7 @@ object Config : FaceConfig {
         Spot(0f, 0.71f, Action.BATTERY, "Batería", hit = 0.10f),
         Spot(-0.20f, -0.17f, Action.MUSIC, "Hora", hit = 0.18f),
     )
-    override val choices = listOf(SCREEN, WEIGHT, PLAYER, BOX, SECONDS, CORNERS, AMB)
+    override val choices = listOf(SCREEN, WEIGHT, PLAYER, BOX, SECONDS, CORNERS, AMB, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -244,6 +245,10 @@ class ReflejoRenderer(
         val gap = r * 0.03f
         val top = Y(-0.38f)
         var x = X(-0.77f)
+        if (TimeStyle.custom(context)) {
+            TimeStyle.draw(context, canvas, h, m, RectF(X(-0.77f), top, X(0.42f), top + dh), ink, ghost)
+            x = X(0.42f) + gap
+        } else {
         seg(canvas, h[0], x, top, dw, dh, thick, ink, ghost); x += dw + gap
         seg(canvas, h[1], x, top, dw, dh, thick, ink, ghost); x += dw + gap
         fill.color = ink
@@ -253,6 +258,7 @@ class ReflejoRenderer(
         x += dw * 0.5f + gap
         seg(canvas, m[0], x, top, dw, dh, thick, ink, ghost); x += dw + gap
         seg(canvas, m[1], x, top, dw, dh, thick, ink, ghost); x += dw + gap
+        }
         if (Choices.value(context, SECONDS) == 0 && !simple) {
             // Segundos arriba a la derecha (en bajo consumo quedan en 00 y vuelven a correr al encender)
             val s = if (ambient) "00" else "%02d".format(t.second)

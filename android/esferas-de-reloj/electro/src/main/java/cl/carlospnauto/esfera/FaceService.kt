@@ -36,6 +36,7 @@ import androidx.wear.watchface.style.CurrentUserStyleRepository
 import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Lcd
@@ -102,7 +103,7 @@ object Config : FaceConfig {
         Spot(0f, 0.555f, Action.ALARMS, "Fecha", hit = 0.11f),
         Spot(0f, 0.72f, Action.MEDIA, "Marca de abajo", hit = 0.09f),
     )
-    override val choices = listOf(SCREEN, ACCENT, TOPLINE, GOAL, AMB, PhoneNow.CHOICE)
+    override val choices = listOf(SCREEN, ACCENT, TOPLINE, GOAL, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -471,11 +472,16 @@ class ElectroRenderer(
         val colon = r * 0.08f
         val top = Y(0.395f)
         var x = X(-0.715f)
+        if (TimeStyle.custom(context)) {
+            TimeStyle.draw(context, canvas, h, m, RectF(X(-0.715f), top, X(0.37f), top + dh), ink, ghost)
+            x = X(0.37f)
+        } else {
         seg(canvas, h[0], x, top, dw, dh, ink, ghost); x += dw + gap
         seg(canvas, h[1], x, top, dw, dh, ink, ghost); x += dw
         colonDots(canvas, x + colon / 2, top, dh, r * 0.02f, ink); x += colon
         seg(canvas, m[0], x, top, dw, dh, ink, ghost); x += dw + gap
         seg(canvas, m[1], x, top, dw, dh, ink, ghost); x += dw
+        }
         // Segundos: en bajo consumo quedan en 00 y vuelven a correr al encender la pantalla
         val sh = r * 0.18f
         val sw = r * 0.12f

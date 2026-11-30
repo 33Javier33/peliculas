@@ -37,6 +37,7 @@ import androidx.wear.watchface.style.CurrentUserStyleRepository
 import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Lcd
@@ -92,7 +93,7 @@ object Config : FaceConfig {
         Spot(0.495f, -0.27f, Action.ALARMS, "Fecha", hit = 0.11f),
         Spot(-0.34f, -0.23f, Action.TIMER, "Hora", hit = 0.14f),
     )
-    override val choices = listOf(SCREEN, BACK, SHORTS, NIGHT, AMB)
+    override val choices = listOf(SCREEN, BACK, SHORTS, NIGHT, AMB, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -394,6 +395,13 @@ class WorldRenderer(
         val total = 3 * (2 * dw + inGap) + 2 * colonGap
         var dx = tBox.centerX() - total / 2
         val dy = Y(-0.33f)
+        if (TimeStyle.custom(context)) {
+            TimeStyle.draw(context, canvas, h, "%02d".format(t.minute), RectF(tBox.left + r * 0.04f, dy, tBox.right - r * 0.27f, dy + dh), ink, ghost)
+            val sw = dw * 0.75f
+            val sx = tBox.right - r * 0.24f
+            Lcd.digit(canvas, sec[0], sx, dy + dh * 0.35f, sw, dh * 0.65f, ink, ghost)
+            Lcd.digit(canvas, sec[1], sx + sw + inGap, dy + dh * 0.35f, sw, dh * 0.65f, ink, ghost)
+        } else
         for ((i, pair) in listOf(h, "%02d".format(t.minute), sec).withIndex()) {
             Lcd.digit(canvas, pair[0], dx, dy, dw, dh, ink, ghost)
             Lcd.digit(canvas, pair[1], dx + dw + inGap, dy, dw, dh, ink, ghost)

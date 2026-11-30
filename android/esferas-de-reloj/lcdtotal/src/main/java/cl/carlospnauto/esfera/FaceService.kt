@@ -36,6 +36,7 @@ import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Brand
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Indicators
@@ -90,7 +91,7 @@ object Config : FaceConfig {
         Spot(0.64f, -0.22f, Action.BATTERY, "Caja de batería", hit = 0.13f),
         Spot(0f, -0.56f, Action.ALARMS, "Caja de la fecha", hit = 0.22f),
     )
-    override val choices = listOf(THEME, GLOW, SECONDS, AMB)
+    override val choices = listOf(THEME, GLOW, SECONDS, AMB, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -266,6 +267,8 @@ class LcdTotalRenderer(
         val dw = r * 0.215f
         val dh = r * 0.41f
         val top = Y(-0.16f)
+        if (TimeStyle.custom(context)) TimeStyle.draw(context, canvas, h, m, RectF(X(-0.62f), top, X(0.41f), top + dh), on, ghost)
+        else {
         Lcd.digit(canvas, h[0], X(-0.62f), top, dw, dh, on, ghost)
         Lcd.digit(canvas, h[1], X(-0.385f), top, dw, dh, on, ghost)
         Lcd.digit(canvas, m[0], X(-0.045f), top, dw, dh, on, ghost)
@@ -274,6 +277,7 @@ class LcdTotalRenderer(
         val cs = r * 0.06f
         canvas.drawRoundRect(RectF(X(-0.135f), Y(-0.07f), X(-0.135f) + cs, Y(-0.07f) + cs), r * 0.012f, r * 0.012f, fill)
         canvas.drawRoundRect(RectF(X(-0.135f), Y(0.09f), X(-0.135f) + cs, Y(0.09f) + cs), r * 0.012f, r * 0.012f, fill)
+        }
         val showSec = !(ambient && Choices.value(context, AMB) == 1) && Choices.value(context, SECONDS) == 0
         if (showSec) {
             // En bajo consumo los segundos quedan en 00 (no se borran) y vuelven a correr al encender

@@ -32,6 +32,7 @@ import androidx.wear.watchface.style.CurrentUserStyleRepository
 import cl.carlospnauto.esfera.comun.Action
 import cl.carlospnauto.esfera.comun.Choice
 import cl.carlospnauto.esfera.comun.Choices
+import cl.carlospnauto.esfera.comun.TimeStyle
 import cl.carlospnauto.esfera.comun.FaceConfig
 import cl.carlospnauto.esfera.comun.HeartRate
 import cl.carlospnauto.esfera.comun.Shortcuts
@@ -77,7 +78,7 @@ object Config : FaceConfig {
         Spot(-0.50f, 0.33f, Action.BATTERY, "Batería", hit = 0.12f),
         Spot(-0.56f, 0.0f, Action.ALARMS, "Fecha", hit = 0.14f),
     )
-    override val choices = listOf(COLOR, LINE, COLON, AMB)
+    override val choices = listOf(COLOR, LINE, COLON, AMB, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -270,13 +271,17 @@ class SequenceRenderer(
         val tw = th * 0.78f
         val tThick = th * 0.20f
         val tGap = th * 0.12f
+        val customTime = TimeStyle.custom(context)
+        if (customTime) TimeStyle.draw(context, canvas, hourOf(t.hour), "%02d".format(t.minute), RectF(X(-0.18f), Y(-0.085f), X(0.62f), Y(-0.085f) + th), accent)
+        else {
         SquareDigits.draw(canvas, hourOf(t.hour), X(0.15f), Y(-0.085f), tw, th, tThick, tGap, accent, alignRight = true)
         SquareDigits.draw(canvas, "%02d".format(t.minute), X(0.295f), Y(-0.085f), tw, th, tThick, tGap, accent, alignRight = false)
+        }
         // Dos puntos que pulsan
         val pulse = if (ambient || Choices.value(context, COLON) == 1) 1f else (0.35f + 0.65f * abs(cos(Math.PI * (System.currentTimeMillis() % 1000) / 1000.0)).toFloat())
         fill.color = Color.argb((255 * pulse).toInt(), Color.red(accent), Color.green(accent), Color.blue(accent))
         val d = r * 0.022f
-        for (k in listOf(-0.035f, 0.035f)) canvas.drawRect(X(0.222f) - d, Y(k) - d, X(0.222f) + d, Y(k) + d, fill)
+        if (!customTime) for (k in listOf(-0.035f, 0.035f)) canvas.drawRect(X(0.222f) - d, Y(k) - d, X(0.222f) + d, Y(k) + d, fill)
         // Segundos y AM/PM
         if (!(ambient && Choices.value(context, AMB) == 1)) {
             // En bajo consumo los segundos quedan en 00 (no se borran) y vuelven a correr al encender
