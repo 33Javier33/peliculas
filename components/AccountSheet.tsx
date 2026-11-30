@@ -21,6 +21,8 @@ export default function AccountSheet() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [configured, setConfigured] = useState<boolean | null>(null)
+  const [delStep, setDelStep] = useState<0 | 1 | 2>(0)
+  const [delError, setDelError] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -62,8 +64,6 @@ export default function AccountSheet() {
     clear()
   }
   // Eliminar la cuenta (respaldo, sesiones y dispositivos); lo guardado en este teléfono se queda
-  const [delStep, setDelStep] = useState<0 | 1 | 2>(0)
-  const [delError, setDelError] = useState('')
   const deleteAccount = async () => {
     if (!token) return
     if (delStep === 0) return setDelStep(1)
