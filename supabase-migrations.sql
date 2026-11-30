@@ -561,3 +561,103 @@ do $$ begin
     grant execute on function public.uso_alta(text) to authenticated;
   end if;
 end $$;
+
+-- ===== v5: más información de cada dispositivo (también sin cuenta) =====
+-- Sin datos personales: el dispositivo es un número al azar. Se anota el equipo (modelo, sistema,
+-- navegador o app, pantalla, idioma, país del idioma, zona horaria, red, memoria y tema) y las
+-- páginas que visita (con su título: qué película, artista o sección vio).
+create table if not exists public.uso_perfil (
+  device      text primary key,
+  app         text not null default 'web',
+  modelo      text not null default '',
+  sistema     text not null default '',
+  navegador   text not null default '',
+  pantalla    text not null default '',
+  idioma      text not null default '',
+  pais        text not null default '',
+  zona        text not null default '',
+  red         text not null default '',
+  memoria     text not null default '',
+  tema        text not null default '',
+  actualizado timestamptz not null default now()
+);
+alter table public.uso_perfil enable row level security;
+
+create table if not exists public.uso_paginas (
+  dia    date not null,
+  device text not null,
+  pagina text not null,
+  titulo text not null default '',
+  veces  integer not null default 0,
+  ultima timestamptz not null default now(),
+  primary key (dia, device, pagina)
+);
+create index if not exists uso_paginas_device on public.uso_paginas (device, dia desc);
+alter table public.uso_paginas enable row level security;
+
+create or replace function public.uso_perfil_set(p_device text, p_info jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_device is null or length(p_device) < 6 or length(p_device) > 60 or p_info is null then return; end if;
+  insert into uso_perfil (device, app, modelo, sistema, navegador, pantalla, idioma, pais, zona, red, memoria, tema, actualizado)
+  values (p_device,
+    left(coalesce(p_info->>'app', 'web'), 10), left(coalesce(p_info->>'modelo', ''), 60), left(coalesce(p_info->>'sistema', ''), 40),
+    left(coalesce(p_info->>'navegador', ''), 40), left(coalesce(p_info->>'pantalla', ''), 20), left(coalesce(p_info->>'idioma', ''), 20),
+    left(coalesce(p_info->>'pais', ''), 10), left(coalesce(p_info->>'zona', ''), 60), left(coalesce(p_info->>'red', ''), 20),
+    left(coalesce(p_info->>'memoria', ''), 10), left(coalesce(p_info->>'tema', ''), 20), now())
+  on conflict (device) do update set app = excluded.app, modelo = excluded.modelo, sistema = excluded.sistema,
+    navegador = excluded.navegador, pantalla = excluded.pantalla, idioma = excluded.idioma, pais = excluded.pais,
+    zona = excluded.zona, red = excluded.red, memoria = excluded.memoria, tema = excluded.tema, actualizado = now();
+end $$;
+revoke all on function public.uso_perfil_set(text, jsonb) from public;
+grant execute on function public.uso_perfil_set(text, jsonb) to anon;
+
+create or replace function public.uso_pagina(p_device text, p_pagina text, p_titulo text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_device is null or length(p_device) < 6 or length(p_device) > 60 or coalesce(p_pagina, '') = '' then return; end if;
+  -- Freno: como mucho 300 páginas distintas por dispositivo al día
+  if (select count(*) from uso_paginas where dia = current_date and device = p_device) >= 300 then return; end if;
+  insert into uso_paginas (dia, device, pagina, titulo, veces, ultima)
+    values (current_date, p_device, left(p_pagina, 200), left(coalesce(p_titulo, ''), 160), 1, now())
+  on conflict (dia, device, pagina) do update set veces = uso_paginas.veces + 1, ultima = now(),
+    titulo = case when excluded.titulo <> '' then excluded.titulo else uso_paginas.titulo end;
+  if random() < 0.005 then delete from uso_paginas where dia < current_date - 180; end if;
+end $$;
+revoke all on function public.uso_pagina(text, text, text) from public;
+grant execute on function public.uso_pagina(text, text, text) to anon;
+
+-- Para el panel: los dispositivos (con y sin cuenta) con todo su detalle. Solo el servidor.
+create or replace function public.uso_admin_dispositivos()
+returns jsonb language sql security definer set search_path = public stable as $$
+  select coalesce(jsonb_agg(x order by x->>'ultimaVez' desc), '[]'::jsonb) from (
+    select jsonb_build_object(
+      'device', d.device, 'app', d.app, 'version', d.version, 'cuenta', d.cuenta,
+      'primeraVez', d.primera_vez, 'ultimaVez', d.ultima_vez,
+      'dias', (select count(*) from uso_dias u where u.device = d.device),
+      'dias30', (select count(*) from uso_dias u where u.device = d.device and u.dia > current_date - 30),
+      'conexiones30', (select count(*) from uso_conexiones c where c.device = d.device and c.at > now() - interval '30 days'),
+      'canciones30', (select count(*) from uso_escuchas e where e.device = d.device and e.dia > current_date - 30),
+      'ultimasCanciones', (select jsonb_agg(t) from (
+          select coalesce(nullif(r.artista, '') || ' - ', '') || coalesce(nullif(r.titulo, ''), e.track) t
+          from uso_escuchas e left join uso_reproducciones r on r.dia = e.dia and r.track = e.track
+          where e.device = d.device order by e.dia desc limit 8) s),
+      'paginas', (select jsonb_agg(jsonb_build_object('pagina', p.pagina, 'titulo', p.titulo, 'veces', p.veces, 'ultima', p.ultima)) from (
+          select pagina, max(titulo) titulo, sum(veces) veces, max(ultima) ultima from uso_paginas
+          where device = d.device and dia > current_date - 30 group by pagina order by max(ultima) desc limit 12) p),
+      'perfil', (select to_jsonb(f) - 'device' from uso_perfil f where f.device = d.device)
+    ) x
+    from uso_dispositivos d
+    where d.ultima_vez > now() - interval '60 days'
+    order by d.ultima_vez desc
+    limit 400
+  ) s
+$$;
+revoke all on function public.uso_admin_dispositivos() from public;
+revoke all on function public.uso_admin_dispositivos() from anon;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    revoke all on function public.uso_admin_dispositivos() from authenticated;
+  end if;
+end $$;
+grant execute on function public.uso_admin_dispositivos() to service_role;

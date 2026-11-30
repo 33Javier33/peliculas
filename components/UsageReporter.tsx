@@ -3,7 +3,8 @@
 import { useEffect } from 'react'
 import { useMusicStore } from '@/store/musicStore'
 import { useAccountStore } from '@/store/accountStore'
-import { pingDaily, reportPlay, reportError, reportConnection } from '@/lib/usage'
+import { pingDaily, reportPlay, reportError, reportConnection, reportProfile, reportPage } from '@/lib/usage'
+import { usePathname } from 'next/navigation'
 import { getNative } from '@/lib/native'
 
 // Para el panel de administración: el dispositivo se usó hoy, qué canciones suenan y los errores.
@@ -11,8 +12,21 @@ export default function UsageReporter() {
   const token = useAccountStore((s) => s.token)
   useEffect(() => {
     const t = setTimeout(() => pingDaily(!!token), 4000)
-    return () => clearTimeout(t)
+    // El equipo (una vez al día): modelo, sistema, pantalla, idioma, país, red
+    const t2 = setTimeout(() => void reportProfile(), 7000)
+    return () => {
+      clearTimeout(t)
+      clearTimeout(t2)
+    }
   }, [token])
+
+  // Páginas que visita (con su título: qué película, serie, artista o sección)
+  const pathname = usePathname()
+  useEffect(() => {
+    if (!pathname) return
+    const t = setTimeout(() => reportPage(pathname + (location.search.length < 80 ? location.search : ''), document.title), 2500)
+    return () => clearTimeout(t)
+  }, [pathname])
 
   // Conexiones: al abrir y al volver a la app (como mucho una cada 30 min por dispositivo)
   useEffect(() => {

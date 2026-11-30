@@ -136,3 +136,95 @@ export function reportConnection() {
   }
   rpc('uso_conexion', { p_device: device(), p_app: usageApp(), p_version: usageVersion(), p_email: email() })
 }
+
+// ===== Perfil del dispositivo (también sin cuenta; sin datos personales) =====
+type UAData = { mobile?: boolean; platform?: string; brands?: { brand: string; version: string }[]; getHighEntropyValues?: (h: string[]) => Promise<{ model?: string; platformVersion?: string }> }
+
+function parseUA(ua: string) {
+  const android = ua.match(/Android\s([\d.]+)/)
+  const ios = ua.match(/(?:iPhone|iPad).*?OS\s([\d_]+)/)
+  const sistema = android
+    ? `Android ${android[1]}`
+    : ios
+      ? `iOS ${ios[1].replace(/_/g, '.')}`
+      : /Windows NT 10/.test(ua)
+        ? 'Windows 10/11'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Mac OS X/.test(ua)
+            ? 'macOS'
+            : /CrOS/.test(ua)
+              ? 'ChromeOS'
+              : /Linux/.test(ua)
+                ? 'Linux'
+                : ''
+  // Modelo en Android: «; SM-A546E Build/…» o «; Pixel 7)»
+  const m = ua.match(/Android [\d.]+;\s*(?:[a-z]{2}[-_][A-Za-z]{2};\s*)?([^;)]+?)(?:\sBuild\/|\))/)
+  let modelo = m && !/^K$/.test(m[1].trim()) ? m[1].trim() : ''
+  if (!modelo && /iPhone/.test(ua)) modelo = 'iPhone'
+  if (!modelo && /iPad/.test(ua)) modelo = 'iPad'
+  const navegador = /SamsungBrowser/.test(ua)
+    ? 'Samsung Internet'
+    : /EdgA?\//.test(ua)
+      ? 'Edge'
+      : /OPR\//.test(ua)
+        ? 'Opera'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /; wv\)/.test(ua)
+            ? 'WebView'
+            : /Chrome\//.test(ua)
+              ? 'Chrome'
+              : /Safari\//.test(ua)
+                ? 'Safari'
+                : ''
+  return { sistema, modelo, navegador }
+}
+
+/** Una vez al día: el equipo (modelo, sistema, pantalla, idioma, país, red…) para el panel */
+export async function reportProfile() {
+  try {
+    const day = new Date().toISOString().slice(0, 10)
+    if (localStorage.getItem('cpn-uso-perfil') === day) return
+    localStorage.setItem('cpn-uso-perfil', day)
+    const ua = navigator.userAgent
+    const p = parseUA(ua)
+    // Chrome / WebView de Android: el modelo exacto (el texto del navegador a veces lo oculta)
+    const uad = (navigator as unknown as { userAgentData?: UAData }).userAgentData
+    if (uad?.getHighEntropyValues) {
+      const h = await uad.getHighEntropyValues(['model', 'platformVersion']).catch(() => null)
+      if (h?.model) p.modelo = h.model
+      if (h?.platformVersion && /Android/.test(p.sistema) && !/\d/.test(p.sistema)) p.sistema = `Android ${h.platformVersion}`
+    }
+    const lang = navigator.language || ''
+    const c = (navigator as unknown as { connection?: { type?: string; effectiveType?: string } }).connection
+    const native = isNativeApp()
+    const info = {
+      app: usageApp(),
+      modelo: p.modelo,
+      sistema: p.sistema,
+      navegador: native ? `App ${usageApp() === 'music' ? 'PulsoMusic' : 'PulsoMedia'} ${usageVersion()}`.trim() : p.navegador,
+      pantalla: `${screen.width}×${screen.height}${devicePixelRatio > 1 ? ` @${Math.round(devicePixelRatio * 10) / 10}x` : ''}`,
+      idioma: lang,
+      pais: (lang.split('-')[1] || '').toUpperCase(),
+      zona: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+      red: c ? [c.type, c.effectiveType].filter(Boolean).join(' · ') : '',
+      memoria: (navigator as unknown as { deviceMemory?: number }).deviceMemory ? `${(navigator as unknown as { deviceMemory: number }).deviceMemory} GB` : '',
+      tema: localStorage.getItem('cpn-theme') || '',
+    }
+    rpc('uso_perfil_set', { p_device: device(), p_info: info })
+  } catch {}
+}
+
+const pageSeen = new Map<string, number>()
+/** Página visitada (con su título: la película, el artista o la sección). Una vez cada 10 min la misma */
+export function reportPage(path: string, title: string) {
+  try {
+    if (!path || path.startsWith('/admin')) return
+    const now = Date.now()
+    if (now - (pageSeen.get(path) ?? 0) < 10 * 60 * 1000) return
+    pageSeen.set(path, now)
+    const t = title.replace(/\s*[|·–-]\s*(Pulso\s?(Media|Music)|Películas).*$/i, '').trim()
+    rpc('uso_pagina', { p_device: device(), p_pagina: path.slice(0, 200), p_titulo: t.slice(0, 160) })
+  } catch {}
+}

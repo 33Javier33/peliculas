@@ -67,10 +67,15 @@ async function summary(d: SupabaseClient) {
   const latest: Record<string, string> = {}
   for (const v of (r.versiones as V[] | undefined) ?? []) if (!latest[v.app] || newer(v.version, latest[v.app])) latest[v.app] = v.version
   const versiones = ((r.versiones as V[] | undefined) ?? []).map((v) => ({ ...v, ultima: v.version === latest[v.app] }))
+  // Detalle de cada dispositivo (SQL v5; si aún no se ejecutó, sin detalle)
+  const det = await d.rpc('uso_admin_dispositivos').then(
+    (x) => (x.error ? null : (x.data as unknown[])),
+    () => null
+  )
   const { resueltos: _r, ...rest } = r
   void _r
   // (Sin «diario» es el SQL de la primera versión: hay que volver a ejecutarlo)
-  return { ok: true, faltaSql: false, sqlViejo: !('conexiones' in r), ...rest, versiones, errores }
+  return { ok: true, faltaSql: false, sqlViejo: !('conexiones' in r), sqlV5: !!det, equipos: det ?? [], ...rest, versiones, errores }
 }
 
 export async function POST(request: NextRequest) {

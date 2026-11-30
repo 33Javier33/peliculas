@@ -8,6 +8,7 @@ import { useMusicStore } from '@/store/musicStore'
 // Sesión de administrador: aparte de la cuenta personal (no la cierra ni la reemplaza) y guardada en
 // este dispositivo hasta cerrarla aquí. Así se pasa de una a otra sin pedir otro código.
 import { ADMIN_KEY } from '@/lib/admin-session'
+import AdminDevices, { type Equipo } from '@/components/AdminDevices'
 type AdminSession = { email: string; token: string }
 function readAdmin(): AdminSession | null {
   try {
@@ -121,6 +122,8 @@ type Data = {
   errores?: Err[]
   conexiones?: Conexion[]
   porHora?: { hora: number; n: number }[]
+  equipos?: Equipo[]
+  sqlV5?: boolean
 }
 
 const APP_NAME: Record<string, string> = { media: 'App PulsoMedia', music: 'App PulsoMusic', web: 'Web (navegador)' }
@@ -669,6 +672,14 @@ export default function AdminClient() {
                 </div>
               ))}
             </div>
+          </Card>
+
+          <Card
+            icon={<Smartphone className="w-5 h-5 text-violet-300" />}
+            title={`Dispositivos (${s.equipos?.length ?? 0})`}
+            help="Cada teléfono o navegador, tenga o no cuenta: su equipo (modelo, sistema, pantalla), idioma y país del idioma, zona horaria, cuánto usa la app, qué canciones escuchó y qué páginas vio (películas, series, artistas). Sin datos personales: el dispositivo es un número al azar. Toca uno para ver todo."
+          >
+            <AdminDevices equipos={s.equipos ?? []} sqlV5={!!s.sqlV5} />
           </Card>
 
           <Card
