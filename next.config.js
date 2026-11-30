@@ -13,6 +13,22 @@ const nextConfig = {
   experimental: {
     serverComponentsExternalPackages: ['youtubei.js'],
   },
+  // Cabeceras de seguridad: el navegador no adivina tipos de archivo, no se envía la dirección
+  // completa a otros sitios, la página no se puede meter dentro de otra (engaños de clic) y no se
+  // usa la cámara ni el micrófono
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), payment=(), usb=(), geolocation=(self)' },
+        ],
+      },
+    ]
+  },
   // Enlaces que abren la app de Android (App Links): Android lo pide en esta dirección exacta
   async rewrites() {
     return [{ source: '/.well-known/assetlinks.json', destination: '/api/assetlinks' }]

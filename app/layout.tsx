@@ -236,6 +236,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Versión {APP_VERSION} ·{' '}
               <Link href="/estado" className="underline hover:text-slate-400">
                 Estado de las fuentes
+              </Link>
+              {' · '}
+              <Link href="/privacidad" className="underline hover:text-slate-400">
+                Privacidad
               </Link> ·{' '}
               <Link href="/app-android" className="underline hover:text-slate-400">
                 App para Android

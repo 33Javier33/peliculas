@@ -52,7 +52,7 @@ export default function AccountGate() {
     }
   }, [bannerKey, gate.phase])
   // Bloqueado: no suena nada detrás de la pantalla de la cuenta
-  const blockedHere = gate.phase === 'blocked' && !pathname.startsWith('/admin')
+  const blockedHere = gate.phase === 'blocked' && !(pathname.startsWith('/admin') || pathname.startsWith('/privacidad'))
   useEffect(() => {
     if (!blockedHere) return
     const stop = () => {
@@ -68,7 +68,7 @@ export default function AccountGate() {
     if (gate.phase === 'account') setReason(null)
   }, [gate.phase])
 
-  if (!mounted || gate.phase === 'account' || pathname.startsWith('/admin')) return null
+  if (!mounted || gate.phase === 'account' || (pathname.startsWith('/admin') || pathname.startsWith('/privacidad'))) return null
   const brand = appBrand()
 
   if (gate.phase === 'blocked')

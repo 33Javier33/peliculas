@@ -302,6 +302,11 @@ export default function SettingsClient() {
               </Row>
             </Link>
           )}
+          <Link href="/privacidad" className="block">
+            <Row icon={<ShieldCheck className="w-4 h-4" />} title="Privacidad y seguridad" desc="Qué datos se guardan, para qué y cómo eliminarlos">
+              <ChevronRight className="w-4 h-4 text-slate-500" />
+            </Row>
+          </Link>
           <Link href="/novedades" className="block">
             <Row icon={<Info className="w-4 h-4" />} title="Novedades" desc={`Versión ${process.env.NEXT_PUBLIC_APP_VERSION}`}>
               <ChevronRight className="w-4 h-4 text-slate-500" />

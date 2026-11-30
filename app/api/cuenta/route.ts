@@ -17,7 +17,7 @@ const GAS_URL =
 const SB_URL = process.env.SUPABASE_URL || SUPABASE_URL
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 
-const ACTIONS = new Set(['requestCode', 'verifyCode', 'load', 'save', 'logout', 'publish', 'unpublish', 'community', 'social', 'like', 'comment', 'uncomment', 'presence'])
+const ACTIONS = new Set(['requestCode', 'verifyCode', 'load', 'save', 'logout', 'publish', 'unpublish', 'community', 'social', 'like', 'comment', 'uncomment', 'presence', 'deleteAccount'])
 
 type Gas = { ok: boolean; error?: string; email?: string; token?: string; data?: string | null; updatedAt?: number }
 type Body = {
@@ -159,6 +159,30 @@ export async function POST(request: NextRequest) {
   if (raw.length > 4_500_000) return json({ ok: false, error: 'Respaldo demasiado grande' }, 413)
   const d = db()
   try {
+    // Eliminar la cuenta: se borran el respaldo, las sesiones, los dispositivos y las órdenes entre
+    // ellos, y el correo deja de figurar en los registros de uso (quedan como anónimos)
+    if (body.action === 'deleteAccount') {
+      if (!d) return json({ ok: false, error: 'No disponible por ahora' }, 503)
+      const email = await emailFor(d, body.token)
+      if (!email) return json({ ok: false, error: 'session' }, 401)
+      const e = email.toLowerCase()
+      const steps = [
+        d.from('cuenta_respaldos').delete().eq('email', email),
+        d.from('cuenta_dispositivos').delete().eq('email', email),
+        d.from('cuenta_ordenes').delete().eq('email', email),
+        d.from('cuenta_sesiones').delete().eq('email', email),
+        d.from('uso_dispositivos').update({ cuenta: '', con_cuenta: false }).eq('cuenta', e),
+        d.from('uso_errores').update({ cuenta: '' }).eq('cuenta', e),
+        d.from('uso_conexiones').update({ cuenta: '' }).eq('cuenta', e),
+      ]
+      for (const st of steps) {
+        const { error } = await st
+        if (error && !/does not exist|schema cache/i.test(error.message)) console.error('[cuenta] eliminar:', error.message)
+      }
+      // El inicio de sesión (Apps Script): también se avisa, por si lo sabe borrar
+      await gas(JSON.stringify({ action: 'logout', token: body.token })).catch(() => null)
+      return json({ ok: true })
+    }
     if (d && body.action === 'load') return await load(d, body)
     if (d && body.action === 'save') return await save(d, body)
     if (d && body.action === 'presence') {

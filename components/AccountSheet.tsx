@@ -61,6 +61,19 @@ export default function AccountSheet() {
     if (token) callAccount({ action: 'logout', token }).catch(() => {})
     clear()
   }
+  // Eliminar la cuenta (respaldo, sesiones y dispositivos); lo guardado en este teléfono se queda
+  const [delStep, setDelStep] = useState<0 | 1 | 2>(0)
+  const [delError, setDelError] = useState('')
+  const deleteAccount = async () => {
+    if (!token) return
+    if (delStep === 0) return setDelStep(1)
+    setDelStep(2)
+    setDelError('')
+    const r = await callAccount({ action: 'deleteAccount', token }).catch(() => null)
+    if (r?.ok) return clear()
+    setDelStep(1)
+    setDelError(r?.error === 'session' ? 'La sesión venció: vuelve a iniciar sesión para eliminarla.' : 'No se pudo eliminar ahora. Prueba de nuevo en un rato.')
+  }
 
   const input = 'w-full bg-surface-2 border border-white/10 text-white placeholder-slate-500 rounded-xl px-4 py-3 text-base focus:outline-none focus:border-violet-500'
   return (
@@ -103,6 +116,10 @@ export default function AccountSheet() {
             <button onClick={logout} className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-full border border-white/10 text-slate-300 text-sm">
               <LogOut className="w-4 h-4" /> Cerrar sesión (lo guardado sigue en este teléfono)
             </button>
+            <button onClick={deleteAccount} disabled={delStep === 2} className={`w-full py-2.5 text-xs ${delStep ? 'text-red-300 font-semibold' : 'text-slate-500'}`}>
+              {delStep === 2 ? 'Eliminando…' : delStep === 1 ? '¿Seguro? Toca otra vez para eliminar tu cuenta y su respaldo' : 'Eliminar mi cuenta y mis datos'}
+            </button>
+            {delError && <p className="text-xs text-amber-300 text-center">{delError}</p>}
           </div>
         ) : configured === false ? (
           <p className="mt-4 flex items-start gap-2 text-slate-400 text-sm">
@@ -112,13 +129,20 @@ export default function AccountSheet() {
         ) : step === 'email' ? (
           <form onSubmit={request} className="mt-4 space-y-3">
             <p className="text-slate-400 text-sm">
-              Inicia sesión con tu correo para respaldar tu biblioteca y preferencias y usarlas en otros dispositivos. No es
-              obligatorio: sin cuenta todo sigue guardado en este teléfono.
+              Inicia sesión con tu correo para respaldar tu biblioteca y preferencias y usarlas en otros dispositivos. Es gratis
+              y solo pide tu correo.
             </p>
             <input type="email" inputMode="email" autoComplete="email" required value={mail} onChange={(e) => setMail(e.target.value)} placeholder="tu@correo.com" aria-label="Correo" className={input} />
             <button type="submit" disabled={busy || !mail.trim()} className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-full bg-violet-500 text-white font-semibold disabled:opacity-50">
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />} Enviarme un código
             </button>
+            <p className="text-[11px] text-slate-500 text-center">
+              Al continuar aceptas la{' '}
+              <Link href="/privacidad" onClick={() => setOpen(false)} className="text-violet-300 underline">
+                Política de privacidad
+              </Link>
+              .
+            </p>
           </form>
         ) : (
           <form onSubmit={verify} className="mt-4 space-y-3">
