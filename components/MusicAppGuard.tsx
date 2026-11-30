@@ -12,11 +12,9 @@ export default function MusicAppGuard() {
   useEffect(() => {
     if (!isMusicApp()) return
     document.documentElement.dataset.app = 'music'
-    if (pathname.startsWith('/cine')) {
-      const q = new URLSearchParams(window.location.search).get('q')
-      router.replace(q ? `/music/videos?q=${encodeURIComponent(q)}` : '/music/videos')
-      return
-    }
+    // (/cine lo cambia el servidor a Videos musicales: si además se cambiaba aquí, chocaban y la
+    // página se caía)
+    if (pathname.startsWith('/cine')) return
     const blocked = pathname === '/' || pathname === '/search' || pathname.startsWith('/peliculas') || pathname.startsWith('/movie') || pathname.startsWith('/tv')
     if (blocked) router.replace('/music')
   }, [pathname, router])
