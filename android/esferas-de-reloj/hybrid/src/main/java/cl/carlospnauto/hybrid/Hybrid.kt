@@ -19,12 +19,12 @@ import java.time.LocalDate
 
 /** Pantallas de Pulso Hybrid */
 enum class H {
-    FACE, DRAWER, ALLAPPS, QUICK, NOTIF, T_HEALTH, T_HEART, T_WEATHER, T_MEDIA,
+    FACE, DRAWER, ALLAPPS, QUICK, NOTIF, T_HEALTH, T_HEART, T_WEATHER, T_MEDIA, T_AGENDA, T_BATTERY,
     SETTINGS, DISPLAY, CONN, SOUND, HEALTH, BATTERY, ABOUT, STOPWATCH, COMPASS, FLASH,
 }
 
 /** Deslizar a los lados o girar el bisel en la esfera: notificaciones ← esfera → mosaicos */
-val FLOW = listOf(H.NOTIF, H.FACE, H.T_HEALTH, H.T_HEART, H.T_WEATHER, H.T_MEDIA)
+val FLOW = listOf(H.NOTIF, H.FACE, H.T_MEDIA, H.T_HEALTH, H.T_HEART, H.T_WEATHER, H.T_AGENDA, H.T_BATTERY)
 
 /** Las 6 esferas analógicas con hora digital */
 val FACES = linkedMapOf(
@@ -90,6 +90,13 @@ class Hybrid(private val ctx: Context) {
     var trackArtist by mutableStateOf("")
     var playing by mutableStateOf(false)
     var mediaAccess by mutableStateOf(false)
+    /** De qué app es lo que suena (PulsoMusic, PulsoMedia, Spotify…) */
+    var trackApp by mutableStateOf("")
+    /** Este reloj no tiene la pantalla para dar el acceso a notificaciones: se muestra cómo darlo */
+    var notifHelp by mutableStateOf(false)
+    var nextAlarm by mutableStateOf("")
+    var nextEvent by mutableStateOf("")
+    var nextEventTime by mutableStateOf("")
     var notifAccess by mutableStateOf(false)
     var notifications by mutableStateOf<List<Notif>>(emptyList())
 
@@ -256,8 +263,9 @@ class Hybrid(private val ctx: Context) {
     }
 
     fun askNotifications() {
-        toast("Permite el acceso a notificaciones")
-        Sys.open(ctx, "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+        feedback()
+        if (MediaListener.ask(ctx)) { toast("Activa la app en la lista"); notifHelp = false }
+        else { notifHelp = true; if (view != H.NOTIF) navigate(H.NOTIF) }
     }
 
     // ===== Ajustes =====

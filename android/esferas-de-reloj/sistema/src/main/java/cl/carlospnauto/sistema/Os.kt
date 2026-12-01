@@ -36,14 +36,16 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Pantallas de Pulso OS */
-enum class V { FACE, MENU, QUICK, SETTINGS, DISPLAY, CONN, SOUND, FACES, HEALTH, BATTERY, SYSTEM, HEART, ACTIVITY, APPS }
+enum class V { FACE, MENU, QUICK, NOTIF, SETTINGS, DISPLAY, CONN, SOUND, FACES, HEALTH, BATTERY, SYSTEM, HEART, ACTIVITY, APPS }
 
 /** A dónde vuelve cada pantalla (deslizar a la derecha o botón atrás) */
 fun parentOf(v: V) = when (v) {
-    V.FACE, V.MENU, V.QUICK -> V.FACE
+    V.FACE, V.MENU, V.QUICK, V.NOTIF -> V.FACE
     V.SETTINGS, V.HEART, V.ACTIVITY, V.APPS -> V.MENU
     else -> V.SETTINGS
 }
+
+class Notif(val key: String, val app: String, val title: String, val text: String, val time: Long, val intent: android.app.PendingIntent?)
 
 /** Estado de todo el sistema: ajustes guardados y datos en vivo del reloj */
 class Os(private val ctx: Context) {
@@ -88,6 +90,9 @@ class Os(private val ctx: Context) {
     var booting by mutableStateOf(false)
     var toast by mutableStateOf<Pair<String, Color>?>(null)
     var toastId by mutableIntStateOf(0)
+    var notifAccess by mutableStateOf(false)
+    var notifHelp by mutableStateOf(false)
+    var notifications by mutableStateOf<List<Notif>>(emptyList())
     var lastTouch = SystemClock.uptimeMillis()
     val is24 get() = android.text.format.DateFormat.is24HourFormat(ctx)
     val context get() = ctx
@@ -282,6 +287,46 @@ class Os(private val ctx: Context) {
         stepGoal = v.coerceIn(1000, 50000)
         save()
         feedback("crown")
+    }
+
+    /** Acceso a notificaciones */
+    fun askNotifications() {
+        feedback()
+        if (MediaListener.ask(ctx)) { toast("Activa Pulso OS en la lista"); notifHelp = false }
+        else { notifHelp = true; if (view != V.NOTIF) navigate(V.NOTIF) }
+    }
+
+    fun openNotif(n: Notif) {
+        feedback()
+        if (n.intent == null || runCatching { n.intent.send() }.isFailure) toast("No se pudo abrir", Rose400)
+        runCatching { MediaListener.instance?.cancelNotification(n.key) }
+    }
+
+    fun clearNotifications() {
+        feedback("toggle")
+        runCatching { MediaListener.instance?.cancelAllNotifications() }
+        notifications = emptyList()
+    }
+
+    /** Carga las notificaciones del reloj */
+    fun loadNotifications() {
+        notifAccess = MediaListener.granted(ctx)
+        val pm = ctx.packageManager
+        notifications = MediaListener.all()
+            .filter { it.isClearable && it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 && it.packageName != ctx.packageName }
+            .sortedByDescending { it.postTime }
+            .take(30)
+            .map { sbn ->
+                val ex = sbn.notification.extras
+                Notif(
+                    sbn.key,
+                    runCatching { pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName),
+                    ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: "",
+                    (ex.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString() ?: "",
+                    sbn.postTime,
+                    sbn.notification.contentIntent,
+                )
+            }
     }
 
     fun askWrite() {

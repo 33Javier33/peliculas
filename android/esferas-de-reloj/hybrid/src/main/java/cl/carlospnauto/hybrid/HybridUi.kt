@@ -186,6 +186,8 @@ fun HybridRoot(u: Hybrid) {
                         H.T_HEART -> TileHeart(u, d)
                         H.T_WEATHER -> TileWeather(u, d)
                         H.T_MEDIA -> TileMedia(u, d)
+                        H.T_AGENDA -> TileAgenda(u, d)
+                        H.T_BATTERY -> TileBattery(u, d)
                         H.SETTINGS -> SettingsMain(u)
                         H.DISPLAY -> CfgDisplay(u)
                         H.CONN -> CfgConnections(u)

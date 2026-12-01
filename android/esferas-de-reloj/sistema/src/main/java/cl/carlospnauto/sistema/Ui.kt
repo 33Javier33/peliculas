@@ -191,6 +191,13 @@ fun OsRoot(os: Os) {
                                 else if (dy < -size.height * 0.18f) os.navigate(V.MENU)
                             },
                         ) { _, amount -> dy += amount }
+                    }.pointerInput("lados") {
+                        // A la derecha: notificaciones
+                        var dx = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dx = 0f },
+                            onDragEnd = { if (dx > size.width * 0.2f) os.navigate(V.NOTIF) },
+                        ) { _, amount -> dx += amount }
                     }
                 } else {
                     // En las demás: deslizar a la derecha vuelve atrás
@@ -207,6 +214,7 @@ fun OsRoot(os: Os) {
                         V.FACE -> WatchFace(os, now, d)
                         V.MENU -> MainMenu(os, now)
                         V.QUICK -> QuickSettings(os, now)
+                        V.NOTIF -> NotifScreen(os, now)
                         V.SETTINGS -> SettingsMain(os, now)
                         V.DISPLAY -> SettingsDisplay(os, now)
                         V.CONN -> SettingsConnectivity(os, now)

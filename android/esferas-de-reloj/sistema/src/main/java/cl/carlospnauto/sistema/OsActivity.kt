@@ -60,6 +60,7 @@ class OsActivity : ComponentActivity() {
         os.onDisplay = { applyBrightness() }
         os.onHealth = { health.update() }
         os.onMeasure = { health.measure() }
+        MediaListener.changed = { handler.post { os.loadNotifications() } }
         lifecycle.addObserver(AmbientLifecycleObserver(this, ambient))
         os.refresh()
         applyBrightness()
@@ -75,6 +76,7 @@ class OsActivity : ComponentActivity() {
         os.refresh()
         applyBrightness()
         health.update()
+        os.loadNotifications()
         handler.removeCallbacks(poll)
         handler.postDelayed(poll, 4000)
     }

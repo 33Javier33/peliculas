@@ -248,8 +248,9 @@ fun QuickPanel(u: Hybrid, d: Dp) {
 @Composable
 fun Notifications(u: Hybrid) {
     Screen(u, "Notificaciones") {
-        if (!u.notifAccess) item {
-            Pill(Icons.Filled.Notifications, Orange500, "Permitir acceso", "Para ver aquí las notificaciones") { u.askNotifications() }
+        if (!u.notifAccess) {
+            item { Pill(Icons.Filled.Notifications, Orange500, "Permitir acceso", "Para ver aquí las notificaciones") { u.askNotifications() } }
+            if (u.notifHelp) item { NotifHelp(u) }
         } else if (u.notifications.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.Notifications, null, tint = Z500, modifier = Modifier.size(28.dp))
@@ -272,6 +273,22 @@ fun Notifications(u: Hybrid) {
                 }
             }
             item { WideButton("Borrar todo", Color.White, Card2) { u.clearNotifications() } }
+        }
+    }
+}
+
+/** Cuando el reloj no tiene la pantalla del permiso: cómo darlo una vez desde la computadora */
+@Composable
+fun NotifHelp(u: Hybrid) {
+    Block {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Este reloj no muestra el permiso", color = Amber400, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Wear OS lo esconde en muchos relojes. Dalo una sola vez desde la computadora, con el reloj en depuración por Wi-Fi o ADB:",
+                color = Z300, fontSize = 10.sp, lineHeight = 13.sp,
+            )
+            Text(MediaListener.adb(u.context), color = Blue400, fontSize = 9.sp, fontFamily = FontFamily.Monospace, lineHeight = 12.sp)
+            Text("Después vuelve a abrir Pulso Hybrid.", color = Z400, fontSize = 10.sp)
         }
     }
 }
@@ -379,17 +396,79 @@ fun TileMedia(u: Hybrid, d: Dp) {
     val c = u.context
     TileShell(u, d, "Multimedia") {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                when { u.trackTitle.isNotEmpty() -> u.trackTitle; !u.mediaAccess -> "Toca para ver la canción"; else -> "Nada sonando" },
-                color = Color.White, fontSize = fs(d, 0.055f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { if (!u.mediaAccess) u.askNotifications() else if (!Apps.open(c, Apps.MUSIC)) Apps.open(c, Apps.MEDIA) },
+            if (u.trackApp.isNotEmpty()) Text(
+                u.trackApp.uppercase(), color = Accent, fontSize = fs(d, 0.036f), fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Accent.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 1.dp),
             )
-            Text(u.trackArtist.ifEmpty { "PulsoMusic • PulsoMedia" }, color = Z400, fontSize = fs(d, 0.042f), maxLines = 1)
+            Text(
+                when { u.trackTitle.isNotEmpty() -> u.trackTitle; else -> "Nada sonando" },
+                color = Color.White, fontSize = fs(d, 0.055f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable {
+                    // Abre la app del reloj de lo que suena (PulsoMusic o PulsoMedia)
+                    if (u.trackApp == "PulsoMedia") Apps.open(c, Apps.MEDIA) else if (!Apps.open(c, Apps.MUSIC)) Apps.open(c, Apps.MEDIA)
+                },
+            )
+            Text(u.trackArtist.ifEmpty { "PulsoMusic • PulsoMedia • otras apps" }, color = Z400, fontSize = fs(d, 0.042f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!u.mediaAccess && u.trackTitle.isEmpty()) Text(
+                "Otras apps: permite el acceso a notificaciones", color = Amber400, fontSize = fs(d, 0.034f), textAlign = TextAlign.Center,
+                modifier = Modifier.clickable { u.askNotifications() },
+            )
             Spacer(Modifier.height(d * 0.04f))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(d * 0.05f)) {
                 MediaBtn(Icons.Filled.SkipPrevious, Card1, d * 0.14f) { u.feedback(); u.onMedia("prev") }
                 MediaBtn(if (u.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, Accent, d * 0.19f) { u.feedback("toggle"); u.onMedia("play") }
                 MediaBtn(Icons.Filled.SkipNext, Card1, d * 0.14f) { u.feedback(); u.onMedia("next") }
+            }
+        }
+    }
+}
+
+@Composable
+fun TileAgenda(u: Hybrid, d: Dp) {
+    TileShell(u, d, "Agenda") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card1)
+                    .clickable { u.openApp(listOf("alarm", "alarma", "deskclock")) { u.system("android.intent.action.SHOW_ALARMS") } }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Alarm, null, tint = Violet500, modifier = Modifier.size(d * 0.08f))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text("Próxima alarma", color = Z400, fontSize = fs(d, 0.036f))
+                    Text(u.nextAlarm.ifEmpty { "Sin alarmas" }, color = Color.White, fontSize = fs(d, 0.05f), fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card1)
+                    .clickable { u.openApp(listOf("calendar", "calendario", "agenda")) { u.toast("Sin app de calendario") } }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.DateRange, null, tint = Accent, modifier = Modifier.size(d * 0.08f))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(u.nextEventTime.ifEmpty { "Próximo evento" }, color = Z400, fontSize = fs(d, 0.036f))
+                    Text(u.nextEvent.ifEmpty { "Sin eventos" }, color = Color.White, fontSize = fs(d, 0.048f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TileBattery(u: Hybrid, d: Dp) {
+    TileShell(u, d, "Batería") {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { u.navigate(H.BATTERY) }) {
+            Box(contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(d * 0.42f)) {
+                    val sw = size.width * 0.09f
+                    drawArc(Z800, 135f, 270f, false, topLeft = Offset(sw / 2, sw / 2), size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
+                    drawArc(if (u.battery <= 20) Rose500 else Emerald400, 135f, 270f * u.battery / 100f, false, topLeft = Offset(sw / 2, sw / 2), size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw), style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${u.battery}%", color = Color.White, fontSize = fs(d, 0.11f), fontWeight = FontWeight.ExtraBold)
+                    Text(if (u.charging) "Cargando" else if (u.powerSave) "Ahorro" else "Normal", color = Z400, fontSize = fs(d, 0.038f))
+                }
             }
         }
     }

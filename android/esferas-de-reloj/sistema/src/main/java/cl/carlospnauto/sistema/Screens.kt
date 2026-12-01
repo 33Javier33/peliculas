@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
@@ -92,6 +93,11 @@ fun MainMenu(os: Os, now: LocalDateTime) {
         if (media) item {
             MenuRow(Icons.Filled.Radio, grad(Color(0xFF0EA5E9), Color(0xFF4F46E5)), Color.White, "PulsoMedia", "Películas, series y música") {
                 os.feedback(); Apps.open(c, Apps.MEDIA)
+            }
+        }
+        item {
+            MenuRow(Icons.Filled.Notifications, grad(Amber, Color(0xFFEA580C)), Color.White, "Notificaciones", if (os.notifAccess) "${os.notifications.size} sin leer" else "Toca para permitir") {
+                os.navigate(V.NOTIF)
             }
         }
         item { MenuRow(Icons.Filled.Settings, grad(Z600, Z800), Color.White, "Configuración", "Ajustes del reloj") { os.navigate(V.SETTINGS) } }
@@ -155,6 +161,12 @@ fun QuickSettings(os: Os, now: LocalDateTime) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Tile(Icons.Filled.BatteryChargingFull, "Ahorro", os.powerSave, Emerald600, Modifier.weight(1f)) { os.toggle("power") }
                 Tile(Icons.Filled.Settings, "Ajustes", false, Z800, Modifier.weight(1f)) { os.navigate(V.SETTINGS) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Tile(Icons.Filled.Notifications, "Avisos (${os.notifications.size})", os.notifications.isNotEmpty(), Amber600, Modifier.weight(1f)) { os.navigate(V.NOTIF) }
+                Tile(Icons.Filled.Apps, "Apps", false, Z800, Modifier.weight(1f)) { os.navigate(V.APPS) }
             }
         }
         item {
@@ -522,4 +534,51 @@ private fun Stat(icon: ImageVector, label: String, value: String, color: Color, 
         Text(label, color = Z400, fontSize = 10.sp)
         Text(value, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
     }
+}
+
+// ===== Notificaciones (deslizar a la derecha en la esfera) =====
+@Composable
+fun NotifScreen(os: Os, now: LocalDateTime) {
+    Screen(os, now, "Notificaciones", V.FACE) {
+        if (!os.notifAccess) {
+            item { MenuRow(Icons.Filled.Notifications, grad(Amber, Color(0xFFEA580C)), Color.White, "Permitir acceso", "Para ver aquí las notificaciones") { os.askNotifications() } }
+            if (os.notifHelp) item {
+                CardBox {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Este reloj no muestra el permiso", color = Amber400, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Wear OS lo esconde en muchos relojes. Dalo una sola vez desde la computadora (depuración ADB):", color = Z300, fontSize = 10.sp, lineHeight = 13.sp)
+                        Text(MediaListener.adb(os.context), color = Blue400, fontSize = 9.sp, fontFamily = FontFamily.Monospace, lineHeight = 12.sp)
+                        Text("Después vuelve a abrir Pulso OS.", color = Z400, fontSize = 10.sp)
+                    }
+                }
+            }
+        } else if (os.notifications.isEmpty()) item {
+            Text("No hay notificaciones", color = Z500, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp))
+        } else {
+            items(os.notifications, key = { it.key }) { n ->
+                CardBox(onClick = { os.openNotif(n) }) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(Blue400))
+                            Spacer(Modifier.width(5.dp))
+                            Text(n.app, color = Z400, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                            Text(agoText(n.time), color = Z500, fontSize = 9.sp)
+                        }
+                        if (n.title.isNotEmpty()) Text(n.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (n.text.isNotEmpty()) Text(n.text, color = Z300, fontSize = 11.sp, maxLines = 3, lineHeight = 14.sp)
+                    }
+                }
+            }
+            item {
+                CardBox(onClick = { os.clearNotifications() }) {
+                    Text("Borrar todo", color = Rose400, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+private fun agoText(t: Long): String {
+    val m = (System.currentTimeMillis() - t) / 60000
+    return when { m < 1 -> "Ahora"; m < 60 -> "Hace ${m}m"; m < 1440 -> "Hace ${m / 60}h"; else -> "Hace ${m / 1440}d" }
 }

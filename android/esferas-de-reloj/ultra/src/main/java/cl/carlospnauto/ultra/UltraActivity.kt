@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
+import android.app.Notification
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -82,6 +83,7 @@ class UltraActivity : ComponentActivity() {
         u.onHealth = { sensors.update() }
         u.onMeasure = { sensors.measure() }
         u.onMedia = { media.command(it) }
+        MediaListener.changed = { handler.post { loadNotifications() } }
         lifecycle.addObserver(AmbientLifecycleObserver(this, ambient))
         u.refresh()
         applyBrightness()
@@ -97,6 +99,7 @@ class UltraActivity : ComponentActivity() {
         applyBrightness()
         sensors.update()
         media.start()
+        loadNotifications()
         handler.removeCallbacks(poll)
         handler.post(poll)
     }
@@ -161,6 +164,29 @@ class UltraActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         sensors.update()
         weather()
+    }
+
+    /** Notificaciones del reloj (con el acceso a notificaciones) */
+    private fun loadNotifications() {
+        u.notifAccess = MediaListener.granted(this)
+        val list = MediaListener.all()
+        media.notifications(list)
+        val pm = packageManager
+        u.notifications = list
+            .filter { it.isClearable && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 && it.packageName != packageName }
+            .sortedByDescending { it.postTime }
+            .take(30)
+            .map { sbn ->
+                val ex = sbn.notification.extras
+                Notif(
+                    sbn.key,
+                    runCatching { pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName),
+                    ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
+                    (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: "",
+                    sbn.postTime,
+                    sbn.notification.contentIntent,
+                )
+            }
     }
 
     /** Clima del lugar (Open-Meteo, sin cuenta), cada 30 minutos con la pantalla activa */
@@ -291,15 +317,17 @@ class Sensors(private val ctx: Context, private val u: Ultra) : SensorEventListe
     }
 }
 
-/** Permiso de «acceso a notificaciones»: con él se ve la canción que suena */
-class MediaListener : NotificationListenerService()
-
-/** Lo que suena: título, artista y botones (PulsoMusic o PulsoMedia primero) */
+/**
+ * Lo que suena, de la fuente que corresponda: PulsoMusic/PulsoMedia del teléfono (por su app del reloj),
+ * el reproductor del propio reloj, u otra app del teléfono (por su notificación de música).
+ */
 class Media(private val ctx: Context, private val u: Ultra) {
     private val msm = ctx.getSystemService(MediaSessionManager::class.java)
     private val comp = ComponentName(ctx, MediaListener::class.java)
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private var controller: MediaController? = null
+    private var notif: MediaNotif? = null
+    private var source = ""
     private val cb = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = show()
         override fun onPlaybackStateChanged(state: PlaybackState?) = show()
@@ -308,27 +336,32 @@ class Media(private val ctx: Context, private val u: Ultra) {
     private val listener = MediaSessionManager.OnActiveSessionsChangedListener { pick(it) }
 
     fun start() {
+        PhoneMusic.onChange = { android.os.Handler(android.os.Looper.getMainLooper()).post { show() } }
+        PhoneMusic.start(ctx)
         try {
             msm?.addOnActiveSessionsChangedListener(listener, comp)
-            u.mediaAccess = true
             pick(msm?.getActiveSessions(comp))
         } catch (e: SecurityException) {
-            u.mediaAccess = false
+            show()
         }
     }
 
     fun stop() {
+        PhoneMusic.stop(ctx)
         runCatching { msm?.removeOnActiveSessionsChangedListener(listener) }
         controller?.unregisterCallback(cb)
         controller = null
     }
 
+    /** Las notificaciones cambiaron: puede haber música de otra app del teléfono */
+    fun notifications(list: List<android.service.notification.StatusBarNotification>) {
+        notif = MediaNotif.from(list, ctx.packageManager)
+        show()
+    }
+
     private fun pick(list: List<MediaController>?) {
         val all = list ?: runCatching { msm?.getActiveSessions(comp) }.getOrNull() ?: emptyList()
-        fun rank(c: MediaController) =
-            (if (c.playbackState?.state == PlaybackState.STATE_PLAYING) 2 else 0) +
-                (if (c.packageName.startsWith("cl.carlospnauto")) 1 else 0)
-        val best = all.maxByOrNull { rank(it) }
+        val best = all.maxByOrNull { if (it.playbackState?.state == PlaybackState.STATE_PLAYING) 1 else 0 }
         if (best?.sessionToken != controller?.sessionToken) {
             controller?.unregisterCallback(cb)
             controller = best
@@ -338,29 +371,59 @@ class Media(private val ctx: Context, private val u: Ultra) {
     }
 
     private fun show() {
+        u.mediaAccess = MediaListener.granted(ctx)
         val c = controller
         val md = c?.metadata
-        u.trackTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-        u.trackArtist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-        u.playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
+        val local = md?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        val localPlaying = c?.playbackState?.state == PlaybackState.STATE_PLAYING
+        val p = PhoneMusic.pulso
+        val n = notif
+        when {
+            // Lo que está sonando gana; si nada suena, lo último de PulsoMusic/PulsoMedia
+            p != null && p.playing -> pulso(p)
+            local.isNotEmpty() && localPlaying -> local(md, true)
+            n != null && n.playing -> phone(n)
+            p != null && PhoneMusic.pulsoActive() -> pulso(p)
+            local.isNotEmpty() -> local(md, false)
+            n != null -> phone(n)
+            else -> { source = ""; u.trackTitle = ""; u.trackArtist = ""; u.playing = false; u.trackApp = "" }
+        }
+    }
+
+    private fun pulso(p: PhoneMusic.Now) {
+        source = "pulso"; u.trackTitle = p.title; u.trackArtist = p.artist; u.playing = p.playing; u.trackApp = PhoneMusic.appName(p.from)
+    }
+
+    private fun local(md: MediaMetadata?, playing: Boolean) {
+        source = "local"
+        u.trackTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        u.trackArtist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        u.playing = playing
+        u.trackApp = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(controller!!.packageName, 0)).toString() }.getOrDefault("Reloj")
+    }
+
+    private fun phone(n: MediaNotif) {
+        source = "notif"; u.trackTitle = n.title; u.trackArtist = n.artist; u.playing = n.playing; u.trackApp = n.app.ifEmpty { "Teléfono" }
     }
 
     fun command(cmd: String) {
-        val t = controller?.transportControls
-        if (t != null) {
-            when (cmd) {
-                "play" -> if (u.playing) t.pause() else t.play()
-                "next" -> t.skipToNext()
-                "prev" -> t.skipToPrevious()
+        when (source) {
+            "pulso" -> { PhoneMusic.command(ctx, cmd); if (cmd == "play") u.playing = !u.playing; return }
+            "notif" -> if (notif?.act(cmd) == true) { if (cmd == "play") u.playing = !u.playing; return }
+            "local" -> {
+                val t = controller?.transportControls
+                if (t != null) {
+                    when (cmd) { "play" -> if (u.playing) t.pause() else t.play(); "next" -> t.skipToNext(); "prev" -> t.skipToPrevious() }
+                    return
+                }
             }
-            return
         }
-        // Sin permiso: tecla multimedia al reproductor activo
+        // Sin fuente conocida: PulsoMusic/PulsoMedia, y si no, tecla multimedia del reloj
+        if (source.isEmpty()) PhoneMusic.command(ctx, cmd)
         val code = when (cmd) { "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE }
         runCatching {
             audio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
             audio?.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         }
-        if (cmd == "play") u.playing = !u.playing
     }
 }

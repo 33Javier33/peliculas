@@ -266,6 +266,13 @@ private fun StatusBar(u: Ultra, now: LocalDateTime, d: Dp) {
         else Text(if (u.gps) "GPS" else "BT", color = u.accent, fontSize = f, fontFamily = FontFamily.Monospace)
         Text("•", color = S600, fontSize = f)
         Text("${u.battery}%", color = if (u.battery <= 20 && !u.charging) Rose400 else Emerald400, fontSize = f, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        if (u.notifications.isNotEmpty()) {
+            Text("•", color = S600, fontSize = f)
+            Text(
+                "✉${u.notifications.size}", color = Amber400, fontSize = f, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clickable { u.navigate(U.NOTIF) },
+            )
+        }
     }
 }
 
@@ -474,15 +481,17 @@ private fun MusicModule(u: Ultra, d: Dp, ambient: Boolean) {
         Spacer(Modifier.width(6.dp))
         Column(
             Modifier.weight(1f).clickable {
-                if (!u.mediaAccess) u.askMedia()
+                if (u.trackTitle.isEmpty() && !u.mediaAccess) u.askMedia()
+                else if (u.trackApp == "PulsoMedia") Apps.open(ctx, Apps.MEDIA)
                 else if (!Apps.open(ctx, Apps.MUSIC)) Apps.open(ctx, Apps.MEDIA)
             },
         ) {
             Text(
-                when { u.trackTitle.isNotEmpty() -> u.trackTitle; !u.mediaAccess -> "Toca para ver la canción"; else -> "Nada sonando" },
+                when { u.trackTitle.isNotEmpty() -> u.trackTitle; else -> "Nada sonando" },
                 color = Color.White, fontSize = fs(d, 0.045f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(if (u.trackArtist.isNotEmpty()) u.trackArtist else "PulsoMusic • PulsoMedia", color = Indigo300, fontSize = fs(d, 0.036f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(u.trackApp, u.trackArtist).filter { it.isNotEmpty() }.joinToString(" • ").ifEmpty { "PulsoMusic • PulsoMedia" }, color = Indigo300, fontSize = fs(d, 0.036f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(d * 0.1f).clip(CircleShape).background(Cyan500).clickable { u.feedback("toggle"); u.onMedia("play") }, contentAlignment = Alignment.Center) {
             Icon(if (u.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = S950, modifier = Modifier.size(d * 0.06f))

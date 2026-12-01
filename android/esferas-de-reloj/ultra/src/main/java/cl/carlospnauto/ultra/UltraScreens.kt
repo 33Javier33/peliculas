@@ -87,6 +87,7 @@ fun QuickPanel(u: Ultra) {
         T("Linterna", Icons.Filled.FlashlightOn, false, Color.White) { u.navigate(U.FLASH) },
         T("Ahorro", Icons.Filled.BatteryChargingFull, u.powerSave, Emerald600) { u.toggle("power") },
         T("Aplicaciones", Icons.Filled.Apps, false, Cyan600) { u.navigate(U.APPS) },
+        T("Avisos (${u.notifications.size})", Icons.Filled.NotificationsActive, u.notifications.isNotEmpty(), Amber600) { u.navigate(U.NOTIF) },
         T("Configuración", Icons.Filled.Settings, false, Cyan600) { u.navigate(U.CFG) },
         T("Brújula", Icons.Filled.Explore, false, Cyan600) { u.home(); u.selectModule(3) },
     )
@@ -152,6 +153,7 @@ fun AppsScreen(u: Ultra) {
 fun CfgMain(u: Ultra) {
     Screen(u, "Configuración") {
         item { NavRow(u, Icons.Filled.Apps, Cyan400, "Aplicaciones", "PulsoMusic, PulsoMedia y más") { u.navigate(U.APPS) } }
+        item { NavRow(u, Icons.Filled.NotificationsActive, Amber400, "Notificaciones", if (u.notifAccess) "${u.notifications.size} sin leer" else "Toca para permitir") { u.navigate(U.NOTIF) } }
         item {
             NavRow(u, Icons.Filled.WbSunny, Amber400, "Pantalla y esfera", "${if (u.autoBrightness) "Brillo auto" else "Brillo ${u.brightness}%"} • ${FACE_NAMES[u.face]}") { u.navigate(U.DISPLAY) }
         }
@@ -356,4 +358,47 @@ fun CfgSystem(u: Ultra) {
             }
         }
     }
+}
+
+// ===== Notificaciones =====
+@Composable
+fun NotifScreen(u: Ultra) {
+    Screen(u, "Notificaciones") {
+        if (!u.notifAccess) {
+            item { NavRow(u, Icons.Filled.NotificationsActive, Amber400, "Permitir acceso", "Para ver aquí las notificaciones") { u.askNotifications() } }
+            if (u.notifHelp) item {
+                Card {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Este reloj no muestra el permiso", color = Amber400, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Wear OS lo esconde en muchos relojes. Dalo una sola vez desde la computadora (depuración ADB):", color = S300, fontSize = 10.sp, lineHeight = 13.sp)
+                        Text(MediaListener.adb(u.context), color = Cyan300, fontSize = 9.sp, fontFamily = FontFamily.Monospace, lineHeight = 12.sp)
+                        Text("Después vuelve a abrir Pulso Ultra.", color = S400, fontSize = 10.sp)
+                    }
+                }
+            }
+        } else if (u.notifications.isEmpty()) item {
+            Text("No hay notificaciones", color = S500, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp))
+        } else {
+            items(u.notifications, key = { it.key }) { n ->
+                Card(onClick = { u.openNotif(n) }) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(Cyan400))
+                            Spacer(Modifier.width(5.dp))
+                            Text(n.app.uppercase(), color = S400, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, modifier = Modifier.weight(1f))
+                            Text(ago(n.time), color = S500, fontSize = 9.sp)
+                        }
+                        if (n.title.isNotEmpty()) Text(n.title, color = Color.White, fontSize = (12 * u.k).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (n.text.isNotEmpty()) Text(n.text, color = S300, fontSize = (11 * u.k).sp, maxLines = 3, lineHeight = 14.sp)
+                    }
+                }
+            }
+            item { ActionButton("Borrar todo", Icons.Filled.DeleteForever, Rose400) { u.clearNotifications() } }
+        }
+    }
+}
+
+private fun ago(t: Long): String {
+    val m = (System.currentTimeMillis() - t) / 60000
+    return when { m < 1 -> "Ahora"; m < 60 -> "Hace ${m}m"; m < 1440 -> "Hace ${m / 60}h"; else -> "Hace ${m / 1440}d" }
 }

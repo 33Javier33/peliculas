@@ -56,5 +56,16 @@
         </activity>
 
         <receiver android:name=".SedentaryReceiver" android:exported="false" />
+
+        <!-- Acceso a notificaciones: para verlas en Pulso OS -->
+        <service
+            android:name=".MediaListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -174,98 +174,107 @@ private fun DrawScope.ticks(f: String, simple: Boolean) {
 }
 
 // ===== Manecillas de cada esfera =====
-private fun DrawScope.hands(f: String, u: Hybrid, hDeg: Float, mDeg: Float, sDeg: Float, gmtDeg: Float, r: Float, simple: Boolean, live: Boolean) {
+// En bajo consumo (o) se dibujan las mismas manecillas de la esfera, pero solo su contorno y sin segundero.
+private fun DrawScope.hands(f: String, u: Hybrid, hDeg: Float, mDeg: Float, sDeg: Float, gmtDeg: Float, r: Float, o: Boolean, live: Boolean) {
     val c = center
-    if (simple) {
-        hollow(hDeg, r * 0.5f, r * 0.07f, Color(0xFFD4D4D8))
-        hollow(mDeg, r * 0.72f, r * 0.05f, Color(0xFFD4D4D8))
-        drawCircle(Color(0xFFD4D4D8), r * 0.04f, c); drawCircle(Color.Black, r * 0.018f, c)
-        return
-    }
+    fun k(col: Color) = if (o) Color(0xFFB4B4BB) else col
     when (f) {
         "aviator" -> {
-            // Aguja GMT 24 h naranja con punta de rombo
             rotate(gmtDeg) {
-                drawLine(Orange, c, Offset(c.x, c.y - r * 0.72f), r * 0.012f)
+                drawLine(if (o) Color(0xFF9A3412) else Orange, c, Offset(c.x, c.y - r * 0.72f), r * 0.012f)
                 val tip = Path().apply { moveTo(c.x, c.y - r * 0.8f); lineTo(c.x + r * 0.04f, c.y - r * 0.72f); lineTo(c.x, c.y - r * 0.64f); lineTo(c.x - r * 0.04f, c.y - r * 0.72f); close() }
-                drawPath(tip, Orange)
+                if (o) drawPath(tip, Color(0xFF9A3412), style = Stroke(r * 0.012f)) else drawPath(tip, Orange)
             }
-            sword(hDeg, r * 0.5f, r * 0.09f, Emerald, Color(0xFF18181B))
-            sword(mDeg, r * 0.72f, r * 0.06f, Emerald3, Color(0xFF18181B))
+            sword(hDeg, r * 0.5f, r * 0.09f, k(Emerald), Color(0xFF18181B), o)
+            sword(mDeg, r * 0.72f, r * 0.06f, k(Emerald3), Color(0xFF18181B), o)
             if (live) secondHand(sDeg, r * 0.82f, r * 0.012f, Color.White)
-            drawCircle(Color(0xFFE4E4E7), r * 0.05f, c); drawCircle(Emerald, r * 0.05f, c, style = Stroke(r * 0.015f))
+            hub(r * 0.05f, k(Color(0xFFE4E4E7)), k(Emerald), o)
         }
         "diver" -> {
-            diverHand(hDeg, r * 0.5f, r * 0.1f, Emerald)
-            diverHand(mDeg, r * 0.72f, r * 0.07f, Orange)
+            diverHand(hDeg, r * 0.5f, r * 0.1f, k(Emerald), o)
+            diverHand(mDeg, r * 0.72f, r * 0.07f, k(Orange), o)
             if (live) {
                 secondHand(sDeg, r * 0.82f, r * 0.012f, Color(0xFFFDE047))
                 rotate(sDeg) { drawCircle(Color(0xFFFDE047), r * 0.035f, Offset(c.x, c.y - r * 0.62f)) }
             }
-            drawCircle(Sky, r * 0.05f, c); drawCircle(Color(0xFF020617), r * 0.05f, c, style = Stroke(r * 0.015f))
+            hub(r * 0.05f, k(Sky), Color(0xFF020617), o)
         }
         "skeleton" -> {
-            dauphine(hDeg, r * 0.5f, r * 0.075f, Brush.verticalGradient(listOf(Color(0xFFFEF9C3), Gold, Color(0xFFD97706))))
-            dauphine(mDeg, r * 0.72f, r * 0.05f, Brush.verticalGradient(listOf(Color.White, Color(0xFFFDE68A), Color(0xFFF59E0B))))
+            dauphine(hDeg, r * 0.5f, r * 0.075f, Brush.verticalGradient(listOf(Color(0xFFFEF9C3), Gold, Color(0xFFD97706))), o, Color(0xFFB08A2E))
+            dauphine(mDeg, r * 0.72f, r * 0.05f, Brush.verticalGradient(listOf(Color.White, Color(0xFFFDE68A), Color(0xFFF59E0B))), o, Color(0xFFB08A2E))
             if (live) secondHand(sDeg, r * 0.82f, r * 0.012f, Color(0xFFF43F5E))
-            drawCircle(Gold, r * 0.05f, c); drawCircle(Color(0xFF18181B), r * 0.05f, c, style = Stroke(r * 0.015f))
+            hub(r * 0.05f, if (o) Color(0xFFB08A2E) else Gold, Color(0xFF18181B), o)
         }
         "bauhaus" -> {
-            baton(hDeg, r * 0.5f, r * 0.055f, Color(0xFF18181B))
-            baton(mDeg, r * 0.72f, r * 0.04f, Color(0xFF27272A))
+            baton(hDeg, r * 0.5f, r * 0.055f, k(Color(0xFF18181B)), o)
+            baton(mDeg, r * 0.72f, r * 0.04f, k(Color(0xFF27272A)), o)
             if (live) {
                 secondHand(sDeg, r * 0.82f, r * 0.012f, Red)
                 rotate(sDeg) { drawCircle(Red, r * 0.03f, Offset(c.x, c.y - r * 0.6f)) }
             }
-            drawCircle(Color(0xFF18181B), r * 0.045f, c); drawCircle(Red, r * 0.045f, c, style = Stroke(r * 0.015f))
+            hub(r * 0.045f, k(Color(0xFF18181B)), if (o) Color(0xFF7F1D1D) else Red, o)
         }
         "tactical" -> {
-            // Manecillas caladas: dejan leer las dos pantallas LCD
-            skeletonHand(hDeg, r * 0.52f, r * 0.08f, Lime)
-            skeletonHand(mDeg, r * 0.74f, r * 0.06f, Color(0xFFBEF264))
+            skeletonHand(hDeg, r * 0.52f, r * 0.08f, if (o) Color(0xFF65A30D) else Lime)
+            skeletonHand(mDeg, r * 0.74f, r * 0.06f, if (o) Color(0xFF65A30D) else Color(0xFFBEF264))
             if (live) secondHand(sDeg, r * 0.82f, r * 0.012f, Orange)
-            drawCircle(Color(0xFF27272A), r * 0.05f, c); drawCircle(Lime, r * 0.05f, c, style = Stroke(r * 0.015f))
+            hub(r * 0.05f, Color(0xFF27272A), if (o) Color(0xFF65A30D) else Lime, o)
         }
         else -> {
-            dauphine(hDeg, r * 0.5f, r * 0.075f, Brush.verticalGradient(listOf(Color(0xFFFDE68A), Color.White, Color(0xFFD4D4D8))))
-            dauphine(mDeg, r * 0.72f, r * 0.05f, Brush.verticalGradient(listOf(Color.White, Color(0xFFE4E4E7))))
+            dauphine(hDeg, r * 0.5f, r * 0.075f, Brush.verticalGradient(listOf(Color(0xFFFDE68A), Color.White, Color(0xFFD4D4D8))), o, Color(0xFFB4B4BB))
+            dauphine(mDeg, r * 0.72f, r * 0.05f, Brush.verticalGradient(listOf(Color.White, Color(0xFFE4E4E7))), o, Color(0xFFB4B4BB))
             if (live) secondHand(sDeg, r * 0.82f, r * 0.01f, Color(0xFFF59E0B))
-            drawCircle(Amber, r * 0.045f, c); drawCircle(Color(0xFF09090B), r * 0.045f, c, style = Stroke(r * 0.015f))
+            hub(r * 0.045f, if (o) Color(0xFF92700E) else Amber, Color(0xFF09090B), o)
         }
     }
+}
+
+/** Eje central (en bajo consumo, solo el aro) */
+private fun DrawScope.hub(rad: Float, fill: Color, ring: Color, o: Boolean) {
+    if (o) { drawCircle(fill, rad, center, style = Stroke(rad * 0.35f)); return }
+    drawCircle(fill, rad, center)
+    drawCircle(ring, rad, center, style = Stroke(rad * 0.3f))
 }
 
 private fun DrawScope.secondHand(deg: Float, len: Float, w: Float, color: Color) = rotate(deg) {
     drawLine(color, Offset(center.x, center.y + len * 0.18f), Offset(center.x, center.y - len), w, StrokeCap.Round)
 }
 
-private fun DrawScope.baton(deg: Float, len: Float, w: Float, color: Color) = rotate(deg) {
-    drawLine(color, Offset(center.x, center.y + len * 0.12f), Offset(center.x, center.y - len), w, StrokeCap.Round)
+private fun DrawScope.baton(deg: Float, len: Float, w: Float, color: Color, o: Boolean) = rotate(deg) {
+    if (o) {
+        drawRoundRect(color, Offset(center.x - w / 2, center.y - len), Size(w, len * 1.12f), CornerRadius(w / 2), style = Stroke(w * 0.22f))
+    } else drawLine(color, Offset(center.x, center.y + len * 0.12f), Offset(center.x, center.y - len), w, StrokeCap.Round)
 }
 
 /** Manecilla dauphine (triángulo largo y afilado) */
-private fun DrawScope.dauphine(deg: Float, len: Float, w: Float, brush: Brush) = rotate(deg) {
+private fun DrawScope.dauphine(deg: Float, len: Float, w: Float, brush: Brush, o: Boolean, line: Color) = rotate(deg) {
     val c = center
     val p = Path().apply {
         moveTo(c.x, c.y - len); lineTo(c.x + w / 2, c.y - len * 0.12f); lineTo(c.x, c.y + len * 0.12f); lineTo(c.x - w / 2, c.y - len * 0.12f); close()
     }
-    drawPath(p, brush)
+    if (o) drawPath(p, line, style = Stroke(w * 0.14f)) else drawPath(p, brush)
 }
 
 /** Manecilla espada con borde oscuro */
-private fun DrawScope.sword(deg: Float, len: Float, w: Float, fill: Color, edge: Color) = rotate(deg) {
+private fun DrawScope.sword(deg: Float, len: Float, w: Float, fill: Color, edge: Color, o: Boolean) = rotate(deg) {
     val c = center
     val p = Path().apply {
         moveTo(c.x - w / 2, c.y + len * 0.1f); lineTo(c.x - w / 2, c.y - len * 0.85f); lineTo(c.x, c.y - len)
         lineTo(c.x + w / 2, c.y - len * 0.85f); lineTo(c.x + w / 2, c.y + len * 0.1f); close()
     }
+    if (o) { drawPath(p, fill, style = Stroke(w * 0.16f)); return@rotate }
     drawPath(p, fill)
     drawPath(p, edge, style = Stroke(w * 0.12f))
 }
 
-/** Manecilla de buceo: blanca con borde y una franja luminosa */
-private fun DrawScope.diverHand(deg: Float, len: Float, w: Float, lume: Color) = rotate(deg) {
+/** Manecilla de buceo: blanca con borde y una franja luminosa (en bajo consumo, contorno y franja) */
+private fun DrawScope.diverHand(deg: Float, len: Float, w: Float, lume: Color, o: Boolean) = rotate(deg) {
     val c = center
+    if (o) {
+        drawRoundRect(Color(0xFFB4B4BB), Offset(c.x - w / 2, c.y - len), Size(w, len * 1.12f), CornerRadius(w * 0.35f), style = Stroke(w * 0.14f))
+        drawRoundRect(lume, Offset(c.x - w * 0.15f, c.y - len * 0.88f), Size(w * 0.3f, len * 0.6f), CornerRadius(w * 0.15f))
+        return@rotate
+    }
     drawRoundRect(Color(0xFF0F172A), Offset(c.x - w / 2 - w * 0.12f, c.y - len - w * 0.12f), Size(w * 1.24f, len * 1.12f + w * 0.24f), CornerRadius(w * 0.4f))
     drawRoundRect(Color.White, Offset(c.x - w / 2, c.y - len), Size(w, len * 1.12f), CornerRadius(w * 0.35f))
     drawRoundRect(lume, Offset(c.x - w * 0.22f, c.y - len * 0.9f), Size(w * 0.44f, len * 0.62f), CornerRadius(w * 0.22f))
@@ -277,12 +286,6 @@ private fun DrawScope.skeletonHand(deg: Float, len: Float, w: Float, color: Colo
     drawLine(Color(0xFFA1A1AA), Offset(c.x, c.y), Offset(c.x, c.y - len * 0.32f), w * 0.3f)
     drawRoundRect(Color.Black.copy(alpha = 0.3f), Offset(c.x - w / 2, c.y - len), Size(w, len * 0.68f), CornerRadius(w * 0.3f))
     drawRoundRect(color, Offset(c.x - w / 2, c.y - len), Size(w, len * 0.68f), CornerRadius(w * 0.3f), style = Stroke(w * 0.22f))
-}
-
-/** Manecilla hueca (bajo consumo): encienden pocos puntos */
-private fun DrawScope.hollow(deg: Float, len: Float, w: Float, color: Color) = rotate(deg) {
-    val c = center
-    drawRoundRect(color, Offset(c.x - w / 2, c.y - len), Size(w, len), CornerRadius(w / 2), style = Stroke(w * 0.22f))
 }
 
 /** Olas del fondo de la esfera de buceo */

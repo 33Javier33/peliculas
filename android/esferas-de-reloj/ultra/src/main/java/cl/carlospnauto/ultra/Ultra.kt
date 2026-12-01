@@ -16,12 +16,14 @@ import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 
 /** Pantallas de Pulso Ultra */
-enum class U { FACE, QUICK, FLASH, APPS, CFG, DISPLAY, NET, SOUND, HEALTH, BATTERY, SYSTEM }
+enum class U { FACE, QUICK, FLASH, APPS, NOTIF, CFG, DISPLAY, NET, SOUND, HEALTH, BATTERY, SYSTEM }
 
 /** Módulos de abajo de la esfera (cambian con la rueda o el bisel) */
 val MODULES = listOf("pulso" to "Pulso", "clima" to "Clima", "musica" to "Música", "brujula" to "Brújula")
 val FACE_NAMES = linkedMapOf("modular" to "Táctica modular", "chrono" to "Analógica", "cyber" to "Cyber HUD", "retro" to "Retro LCD")
 val LEFT_ACTIONS = listOf("fstn" to "Pantalla FSTN", "modulo" to "Cambiar módulo", "linterna" to "Linterna", "pulso" to "Medir pulso")
+
+class Notif(val key: String, val app: String, val title: String, val text: String, val time: Long, val intent: android.app.PendingIntent?)
 
 class Weather(val temp: Int, val code: Int, val wind: Int, val humidity: Int, val place: String)
 
@@ -81,6 +83,10 @@ class Ultra(private val ctx: Context) {
     var trackArtist by mutableStateOf("")
     var playing by mutableStateOf(false)
     var mediaAccess by mutableStateOf(false)
+    var trackApp by mutableStateOf("")
+    var notifAccess by mutableStateOf(false)
+    var notifHelp by mutableStateOf(false)
+    var notifications by mutableStateOf<List<Notif>>(emptyList())
 
     // Sesión (temporizador del módulo de clima)
     var sessionLeft by mutableLongStateOf(p.getInt("sesion_min", 25) * 60_000L)
@@ -399,8 +405,24 @@ class Ultra(private val ctx: Context) {
         Sys.open(ctx, Settings.ACTION_MANAGE_WRITE_SETTINGS + "|package:" + ctx.packageName)
     }
 
-    fun askMedia() {
-        toast("Permite ver lo que suena", Indigo300)
-        Sys.open(ctx, "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+    fun askMedia() = askNotifications()
+
+    /** Acceso a notificaciones (para verlas y ver la música de otras apps) */
+    fun askNotifications() {
+        feedback()
+        if (MediaListener.ask(ctx)) { toast("Activa Pulso Ultra en la lista", Indigo300); notifHelp = false }
+        else { notifHelp = true; if (view != U.NOTIF) navigate(U.NOTIF) }
+    }
+
+    fun openNotif(n: Notif) {
+        feedback()
+        if (n.intent == null || runCatching { n.intent.send() }.isFailure) toast("No se pudo abrir", Rose400)
+        runCatching { MediaListener.instance?.cancelNotification(n.key) }
+    }
+
+    fun clearNotifications() {
+        feedback("toggle")
+        runCatching { MediaListener.instance?.cancelAllNotifications() }
+        notifications = emptyList()
     }
 }

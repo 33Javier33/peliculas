@@ -226,6 +226,7 @@ fun UltraRoot(u: Ultra) {
                         U.QUICK -> QuickPanel(u)
                         U.FLASH -> Flashlight(u, d)
                         U.APPS -> AppsScreen(u)
+                        U.NOTIF -> NotifScreen(u)
                         U.CFG -> CfgMain(u)
                         U.DISPLAY -> CfgDisplay(u)
                         U.NET -> CfgNetwork(u)
