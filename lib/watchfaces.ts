@@ -15,6 +15,15 @@ export interface WatchFace {
 
 export const WATCH_FACES: WatchFace[] = [
   {
+    id: 'sistema',
+    name: 'Pulso OS',
+    file: 'Esfera-Sistema.apk',
+    description:
+      'Una pantalla de inicio nueva para el reloj: esfera propia (deportiva, analógica o minimalista), menú de apps con PulsoMusic y PulsoMedia, centro de control, configuración completa (pantalla y brillo, conectividad, sonido y vibración, salud, batería y sistema), ritmo cardíaco, actividad del día y pantalla siempre activa.',
+    features: ['Pantalla de inicio', '3 esferas', 'Centro de control', 'Configuración', 'Todas las apps', 'Ritmo cardíaco', 'Pasos y meta', 'Aviso de sedentarismo', 'Siempre activa', 'PulsoMusic', 'PulsoMedia'],
+    added: '2026-12-01',
+  },
+  {
     id: 'reflejo',
     name: 'Reflejo',
     file: 'Esfera-Reflejo.apk',
@@ -239,6 +248,18 @@ const COMMON = [
 ]
 
 export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
+  sistema: {
+    gallery: 4,
+    long: 'Pulso OS cambia la pantalla de inicio del reloj. En la esfera: la fecha, la batería, la hora grande con segundos, los pasos con su meta y el ritmo cardíaco en vivo; desliza hacia abajo para el centro de control y hacia arriba para las apps. El menú abre PulsoMusic, PulsoMedia y todas las apps del reloj. El centro de control tiene Wi-Fi, Bluetooth, No molestar, modo avión, ahorro de energía y el brillo. La configuración trae pantalla y brillo (automático o a mano, suspensión y pantalla siempre activa), conectividad, sonido y vibración (volumen, No molestar, intensidad de vibración), esferas, salud (pulso continuo, aviso de sedentarismo y meta de pasos), batería y sistema (modelo, versión, almacenamiento, reiniciar y restaurar). Se abre como app o se elige como inicio del reloj: entonces el botón de la corona abre el menú y vuelve a la esfera. Android no deja que otra app cambie Wi-Fi, Bluetooth, modo avión, NFC ni ahorro de energía: Pulso OS muestra su estado y abre su ajuste con un toque.',
+    customize: [
+      'Esfera: digital deportiva, analógica clásica o minimalista OLED',
+      'Brillo automático o a mano (con ahorro de energía queda en 45 % como máximo)',
+      'Suspensión de pantalla en 15, 30 o 60 segundos y pantalla siempre activa',
+      'Volumen, No molestar, intensidad de vibración y sonidos al tocar',
+      'Pulso continuo o manual, aviso de sedentarismo cada hora y meta diaria de pasos',
+      'Restaurar ajustes deja todo como recién instalado',
+    ],
+  },
   explorer: {
     gallery: 3,
     long: 'Una esfera analógica de aventura sobre un mapa topográfico. El bisel es una brújula: tócalo y gira para que la N apunte al norte. Muestra la altitud con el barómetro del reloj, la fecha y un círculo con el dato que elijas (por ejemplo el clima).',
