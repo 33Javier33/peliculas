@@ -161,7 +161,7 @@ fun QuickSettings(os: Os, now: LocalDateTime) {
             Stepper(
                 Icons.Filled.LightMode, Amber400, "Brillo", if (os.autoBrightness) "Auto" else "${os.brightness}%",
                 os.brightness / 100f, Amber400,
-                onMinus = { os.setBrightness(os.brightness - 10) }, onPlus = { os.setBrightness(os.brightness + 10) },
+                onMinus = { os.changeBrightness(os.brightness - 10) }, onPlus = { os.changeBrightness(os.brightness + 10) },
             )
         }
     }
@@ -212,14 +212,14 @@ fun SettingsDisplay(os: Os, now: LocalDateTime) {
     Screen(os, now, "Pantalla y brillo", V.SETTINGS) {
         item {
             ToggleRow("Brillo automático", "Según la luz del lugar", os.autoBrightness, Icons.Filled.BrightnessAuto, Amber) {
-                os.feedback("toggle"); os.setAutoBrightness(!os.autoBrightness)
+                os.feedback("toggle"); os.changeAutoBrightness(!os.autoBrightness)
             }
         }
         item {
             Stepper(
                 Icons.Filled.LightMode, Amber400, "Brillo", "${os.brightness}%", os.brightness / 100f, Amber400,
                 note = if (os.powerSave) "Limitado al 45% por ahorro de energía" else null,
-                onMinus = { os.setBrightness(os.brightness - 5) }, onPlus = { os.setBrightness(os.brightness + 5) },
+                onMinus = { os.changeBrightness(os.brightness - 5) }, onPlus = { os.changeBrightness(os.brightness + 5) },
             )
         }
         item {
@@ -227,7 +227,7 @@ fun SettingsDisplay(os: Os, now: LocalDateTime) {
                 Column {
                     CardTitle(Icons.Filled.Schedule, Blue400, "Suspensión de pantalla")
                     Spacer(Modifier.height(7.dp))
-                    Chips(listOf("15" to "15s", "30" to "30s", "60" to "60s"), os.timeout.toString(), Blue600, 3) { os.setTimeout(it.toInt()) }
+                    Chips(listOf("15" to "15s", "30" to "30s", "60" to "60s"), os.timeout.toString(), Blue600, 3) { os.changeTimeout(it.toInt()) }
                 }
             }
         }
@@ -276,7 +276,7 @@ fun SettingsSound(os: Os, now: LocalDateTime) {
         item {
             Stepper(
                 Icons.AutoMirrored.Filled.VolumeUp, Rose400, "Volumen", "${os.volume}%", os.volume / 100f, Rose,
-                onMinus = { os.setVolume(os.volume - 10) }, onPlus = { os.setVolume(os.volume + 10) },
+                onMinus = { os.changeVolume(os.volume - 10) }, onPlus = { os.changeVolume(os.volume + 10) },
             )
         }
         item { ToggleRow("No molestar", "Silencia alertas y vibración", os.dnd, Icons.Filled.DarkMode, Purple) { os.toggle("dnd") } }
@@ -288,7 +288,7 @@ fun SettingsSound(os: Os, now: LocalDateTime) {
                     Chips(
                         listOf("apagada" to "Off", "suave" to "Suave", "media" to "Media", "fuerte" to "Fuerte"),
                         os.vibration, Rose600, 2,
-                    ) { os.setVibration(it) }
+                    ) { os.changeVibration(it) }
                 }
             }
         }
@@ -314,7 +314,7 @@ fun SettingsFaces(os: Os, now: LocalDateTime) {
                 border = if (active) c else Z800,
                 bg = if (active) Brush.linearGradient(listOf(c.copy(alpha = 0.3f), Z900)) else Brush.linearGradient(listOf(Z900, Z950)),
                 onClick = {
-                    os.setFace(id)
+                    os.changeFace(id)
                     scope.launch { delay(350); os.navigate(V.FACE) }
                 },
             ) {

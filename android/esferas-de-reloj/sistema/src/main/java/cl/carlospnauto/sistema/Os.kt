@@ -209,13 +209,13 @@ class Os(private val ctx: Context) {
         save()
     }
 
-    fun setAutoBrightness(on: Boolean) {
+    fun changeAutoBrightness(on: Boolean) {
         autoBrightness = on
         save(); onDisplay()
         if (on && canWrite) Sys.setAutoBrightness(ctx)
     }
 
-    fun setBrightness(v: Int) {
+    fun changeBrightness(v: Int) {
         brightness = v.coerceIn(15, 100)
         autoBrightness = false
         save(); onDisplay()
@@ -223,7 +223,7 @@ class Os(private val ctx: Context) {
         feedback("crown")
     }
 
-    fun setTimeout(sec: Int) {
+    fun changeTimeout(sec: Int) {
         timeout = sec
         save()
         if (canWrite) Sys.setTimeout(ctx, sec)
@@ -231,20 +231,20 @@ class Os(private val ctx: Context) {
         toast("Suspensión en ${sec}s")
     }
 
-    fun setVolume(v: Int) {
+    fun changeVolume(v: Int) {
         Sys.setVolume(ctx, v.coerceIn(0, 100))
         volume = Sys.volume(ctx)
         feedback("crown")
     }
 
-    fun setVibration(v: String) {
+    fun changeVibration(v: String) {
         vibration = v
         save()
         feedback("toggle")
         toast("Vibración: ${v.uppercase()}", Rose400)
     }
 
-    fun setFace(f: String) {
+    fun changeFace(f: String) {
         face = f
         save()
         feedback("toggle")
