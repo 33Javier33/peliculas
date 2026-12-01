@@ -20,7 +20,7 @@ enum class U { FACE, QUICK, FLASH, APPS, CFG, DISPLAY, NET, SOUND, HEALTH, BATTE
 
 /** Módulos de abajo de la esfera (cambian con la rueda o el bisel) */
 val MODULES = listOf("pulso" to "Pulso", "clima" to "Clima", "musica" to "Música", "brujula" to "Brújula")
-val FACE_NAMES = linkedMapOf("modular" to "Táctica modular", "chrono" to "Cronógrafo", "cyber" to "Cyber HUD")
+val FACE_NAMES = linkedMapOf("modular" to "Táctica modular", "chrono" to "Analógica", "cyber" to "Cyber HUD", "retro" to "Retro LCD")
 val LEFT_ACTIONS = listOf("fstn" to "Pantalla FSTN", "modulo" to "Cambiar módulo", "linterna" to "Linterna", "pulso" to "Medir pulso")
 
 class Weather(val temp: Int, val code: Int, val wind: Int, val humidity: Int, val place: String)

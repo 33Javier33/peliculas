@@ -178,7 +178,7 @@ fun CfgDisplay(u: Ultra) {
             )
         }
         item {
-            Choices(u, "Estilo de carátula", S200, FACE_NAMES.map { it.key to it.key.uppercase() }, u.face, Cyan500, S950, 3) { u.changeFace(it) }
+            Choices(u, "Estilo de carátula", S200, FACE_NAMES.map { it.key to it.value }, u.face, Cyan500, S950, 2) { u.changeFace(it) }
         }
         item {
             Choices(u, "Suspensión automática", S200, listOf("15" to "15s", "30" to "30s", "60" to "60s"), u.timeout.toString(), Cyan500, S950, 3) { u.changeTimeout(it.toInt()) }

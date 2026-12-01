@@ -255,6 +255,15 @@ private fun Ambient(u: Ultra, now: LocalDateTime, d: Dp) {
             UltraFace(u, t, d, ambient = true)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
         }
+        // «Hora»: lo esencial de cada esfera (la analógica sigue analógica, sin segundero)
+        u.face == "chrono" -> Box(Modifier.fillMaxSize().background(Color.Black)) {
+            DialMarks(full = false)
+            Text(dateOf(t), color = S500, fontSize = fs(d, 0.05f), fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.TopCenter).padding(top = d * 0.24f))
+            DialHands(u, t, seconds = false, hollow = true)
+        }
+        u.face == "retro" -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            RetroTime(u, t, d, dim = true)
+        }
         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("%02d:%02d".format(hourOf(u, t), t.minute), color = S400, fontSize = fs(d, 0.17f), fontFamily = Display)

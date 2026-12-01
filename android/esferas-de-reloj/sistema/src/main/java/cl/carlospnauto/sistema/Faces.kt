@@ -56,12 +56,17 @@ import java.time.LocalDateTime
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** Pantalla normal, bajo consumo completo (todo atenuado) o bajo consumo simple (lo esencial de cada esfera) */
+const val AOD_NONE = 0
+const val AOD_FULL = 1
+const val AOD_SIMPLE = 2
+
 @Composable
-fun WatchFace(os: Os, now: LocalDateTime, d: Dp) {
+fun WatchFace(os: Os, now: LocalDateTime, d: Dp, aod: Int = AOD_NONE) {
     when (os.face) {
-        "analog" -> AnalogFace(os, now, d)
-        "minimal" -> MinimalFace(os, now, d)
-        else -> SportFace(os, now, d)
+        "analog" -> AnalogFace(os, now, d, aod)
+        "minimal" -> MinimalFace(os, now, d, aod)
+        else -> SportFace(os, now, d, aod)
     }
 }
 
@@ -80,14 +85,15 @@ private fun Os.batteryColor() = if (battery <= 20 && !charging) Rose400 else Eme
 
 // ===== 1. Digital deportivo =====
 @Composable
-private fun SportFace(os: Os, now: LocalDateTime, d: Dp) {
+private fun SportFace(os: Os, now: LocalDateTime, d: Dp, aod: Int) {
+    val simple = aod == AOD_SIMPLE
     val pulse = rememberInfiniteTransition(label = "dos puntos")
     val colon by pulse.animateFloat(1f, 0.35f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "a")
     val stepPct = (os.steps.toFloat() / os.stepGoal).coerceIn(0f, 1f)
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Z950, Color.Black, Z950)))
+            .background(if (aod != AOD_NONE) Brush.verticalGradient(listOf(Color.Black, Color.Black)) else Brush.verticalGradient(listOf(Z950, Color.Black, Z950)))
             .padding(top = d * 0.09f, bottom = d * 0.06f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
@@ -95,10 +101,10 @@ private fun SportFace(os: Os, now: LocalDateTime, d: Dp) {
         // Arriba: fecha, estado y batería
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(dateOf(now), color = Z300, fontSize = fs(d, 0.056f), fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                Text(dateOf(now), color = if (simple) Z500 else Z300, fontSize = fs(d, 0.056f), fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
                 Spacer(Modifier.width(d * 0.04f))
-                Text("${os.battery}%", color = os.batteryColor(), fontSize = fs(d, 0.056f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                Icon(if (os.charging) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryStd, null, tint = os.batteryColor(), modifier = Modifier.size(d * 0.06f))
+                Text("${os.battery}%", color = if (simple) Z500 else os.batteryColor(), fontSize = fs(d, 0.056f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Icon(if (os.charging) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryStd, null, tint = if (simple) Z500 else os.batteryColor(), modifier = Modifier.size(d * 0.06f))
             }
             StatusBadges(os)
         }
@@ -106,11 +112,11 @@ private fun SportFace(os: Os, now: LocalDateTime, d: Dp) {
         // Hora grande
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("%02d".format(hour(os, now)), color = Color.White, fontSize = fs(d, 0.25f), fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace, letterSpacing = (-1).sp)
-                Text(":", color = os.accent, fontSize = fs(d, 0.17f), fontWeight = FontWeight.Bold, modifier = Modifier.alpha(colon))
-                Text("%02d".format(now.minute), color = os.accent, fontSize = fs(d, 0.25f), fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace, letterSpacing = (-1).sp)
+                Text("%02d".format(hour(os, now)), color = if (simple) Z300 else Color.White, fontSize = fs(d, 0.25f), fontWeight = if (simple) FontWeight.Light else FontWeight.ExtraBold, fontFamily = FontFamily.Monospace, letterSpacing = (-1).sp)
+                Text(":", color = os.accent, fontSize = fs(d, 0.17f), fontWeight = FontWeight.Bold, modifier = Modifier.alpha(if (aod != AOD_NONE) 0.7f else colon))
+                Text("%02d".format(now.minute), color = if (simple) os.accent.copy(alpha = 0.75f) else os.accent, fontSize = fs(d, 0.25f), fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace, letterSpacing = (-1).sp)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!simple) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("SEG", color = Z500, fontSize = fs(d, 0.045f), fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
                 Spacer(Modifier.width(6.dp))
                 Box(
@@ -120,8 +126,15 @@ private fun SportFace(os: Os, now: LocalDateTime, d: Dp) {
             }
         }
 
-        // Pasos y pulso
-        Row(Modifier.width(d * 0.76f), horizontalArrangement = Arrangement.spacedBy(d * 0.03f)) {
+        // Pasos y pulso (en bajo consumo simple quedan solo los números)
+        if (simple) {
+            Row(horizontalArrangement = Arrangement.spacedBy(d * 0.06f), verticalAlignment = Alignment.CenterVertically) {
+                Text("%,d pasos".format(os.steps), color = Z500, fontSize = fs(d, 0.05f), fontFamily = FontFamily.Monospace)
+                Text("♥ ${if (os.heartRate > 0) os.heartRate else "--"}", color = Z500, fontSize = fs(d, 0.05f), fontFamily = FontFamily.Monospace)
+            }
+            Spacer(Modifier.height(d * 0.08f))
+        }
+        if (!simple) Row(Modifier.width(d * 0.76f), horizontalArrangement = Arrangement.spacedBy(d * 0.03f)) {
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Z900).border(1.dp, Z800, RoundedCornerShape(16.dp))
                     .clickable { os.navigate(V.ACTIVITY) }.padding(horizontal = 9.dp, vertical = 7.dp),
@@ -158,7 +171,7 @@ private fun SportFace(os: Os, now: LocalDateTime, d: Dp) {
         }
 
         // Menú de apps
-        Row(
+        if (!simple) Row(
             Modifier.width(d * 0.48f).clip(RoundedCornerShape(50)).background(Z900).border(1.dp, Z800, RoundedCornerShape(50))
                 .clickable { os.navigate(V.MENU) }.padding(vertical = d * 0.025f),
             horizontalArrangement = Arrangement.Center,
@@ -173,23 +186,27 @@ private fun SportFace(os: Os, now: LocalDateTime, d: Dp) {
 
 // ===== 2. Analógico clásico =====
 @Composable
-private fun AnalogFace(os: Os, now: LocalDateTime, d: Dp) {
+private fun AnalogFace(os: Os, now: LocalDateTime, d: Dp, aod: Int) {
     val accent = os.accentBg
-    Box(Modifier.fillMaxSize().background(Z950), contentAlignment = Alignment.Center) {
+    val simple = aod == AOD_SIMPLE
+    Box(Modifier.fillMaxSize().background(if (aod != AOD_NONE) Color.Black else Z950), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2, size.height / 2)
             val r = size.minDimension / 2
-            drawCircle(Brush.verticalGradient(listOf(Z900, Color.Black)), r * 0.97f, c)
-            drawCircle(Z800, r * 0.97f, c, style = Stroke(r * 0.015f))
+            if (!simple) {
+                drawCircle(Brush.verticalGradient(listOf(Z900, Color.Black)), r * 0.97f, c)
+                drawCircle(Z800, r * 0.97f, c, style = Stroke(r * 0.015f))
+            }
             // Marcas de las horas (las de 12, 3, 6 y 9 más grandes) y de los minutos
             for (i in 0 until 60) {
                 val a = Math.toRadians(i * 6.0 - 90)
                 val major = i % 15 == 0
                 val hourMark = i % 5 == 0
+                if (simple && !hourMark) continue
                 val outer = r * 0.92f
                 val inner = when { major -> r * 0.80f; hourMark -> r * 0.85f; else -> r * 0.89f }
                 drawLine(
-                    if (major) Color.White else if (hourMark) Z400 else Z700,
+                    if (simple) (if (major) Z300 else Z600) else if (major) Color.White else if (hourMark) Z400 else Z700,
                     Offset(c.x + cos(a).toFloat() * inner, c.y + sin(a).toFloat() * inner),
                     Offset(c.x + cos(a).toFloat() * outer, c.y + sin(a).toFloat() * outer),
                     strokeWidth = if (major) r * 0.035f else if (hourMark) r * 0.022f else r * 0.008f,
@@ -201,10 +218,10 @@ private fun AnalogFace(os: Os, now: LocalDateTime, d: Dp) {
         // Fecha arriba y batería abajo, dentro de la esfera
         Column(Modifier.fillMaxSize().padding(vertical = d * 0.2f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(dateOf(now), color = Z300, fontSize = fs(d, 0.05f), fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-                StatusBadges(os, 10.dp)
+                Text(dateOf(now), color = if (simple) Z500 else Z300, fontSize = fs(d, 0.05f), fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                if (!simple) StatusBadges(os, 10.dp)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!simple) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 // Sub-esfera del pulso
                 Row(
                     Modifier.clip(RoundedCornerShape(50)).background(Z900.copy(alpha = 0.85f)).border(1.dp, Z800, RoundedCornerShape(50))
@@ -233,15 +250,25 @@ private fun AnalogFace(os: Os, now: LocalDateTime, d: Dp) {
             val h = (now.hour % 12) * 30.0 + now.minute * 0.5
             val m = now.minute * 6.0 + now.second * 0.1
             val s = now.second * 6.0
+            if (simple) {
+                // Bajo consumo: manecillas huecas (encienden pocos puntos) y sin segundero
+                hand(h, r * 0.48f, r * 0.06f, Z300)
+                hand(h, r * 0.48f, r * 0.03f, Color.Black)
+                hand(m, r * 0.70f, r * 0.045f, Z300)
+                hand(m, r * 0.70f, r * 0.02f, Color.Black)
+                drawCircle(Z300, r * 0.045f, c)
+                drawCircle(Color.Black, r * 0.02f, c)
+                return@Canvas
+            }
             hand(h, r * 0.48f, r * 0.06f, Color.White)
             hand(m, r * 0.70f, r * 0.04f, Z300)
-            hand(s, r * 0.82f, r * 0.016f, accent, 0.18f)
+            if (aod == AOD_NONE) hand(s, r * 0.82f, r * 0.016f, accent, 0.18f)
             drawCircle(Color.White, r * 0.055f, c)
             drawCircle(Z900, r * 0.025f, c)
         }
 
         // Aplicaciones (abajo)
-        Row(
+        if (!simple) Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = d * 0.045f).clip(RoundedCornerShape(50)).background(Z900)
                 .border(1.dp, Z800, RoundedCornerShape(50)).clickable { os.navigate(V.MENU) }.padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -255,7 +282,8 @@ private fun AnalogFace(os: Os, now: LocalDateTime, d: Dp) {
 
 // ===== 3. Minimalista OLED =====
 @Composable
-private fun MinimalFace(os: Os, now: LocalDateTime, d: Dp) {
+private fun MinimalFace(os: Os, now: LocalDateTime, d: Dp, aod: Int) {
+    val simple = aod == AOD_SIMPLE
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(
             Modifier.fillMaxSize().padding(start = d * 0.2f, end = d * 0.14f, top = d * 0.12f, bottom = d * 0.1f),
@@ -266,10 +294,10 @@ private fun MinimalFace(os: Os, now: LocalDateTime, d: Dp) {
                 StatusBadges(os, 10.dp)
             }
             Row(Modifier.padding(start = d * 0.02f)) {
-                Box(Modifier.width(2.dp).height(d * 0.5f).background(os.accentBg))
+                Box(Modifier.width(2.dp).height(d * 0.5f).background(if (simple) os.accentBg.copy(alpha = 0.5f) else os.accentBg))
                 Column(Modifier.padding(start = d * 0.04f)) {
-                    Text("%02d".format(hour(os, now)), color = Color.White, fontSize = fs(d, 0.27f), fontWeight = FontWeight.Light, letterSpacing = (-2).sp, lineHeight = fs(d, 0.25f))
-                    Text("%02d".format(now.minute), color = os.accent, fontSize = fs(d, 0.27f), fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, lineHeight = fs(d, 0.25f))
+                    Text("%02d".format(hour(os, now)), color = if (simple) Z400 else Color.White, fontSize = fs(d, 0.27f), fontWeight = FontWeight.Light, letterSpacing = (-2).sp, lineHeight = fs(d, 0.25f))
+                    Text("%02d".format(now.minute), color = if (simple) os.accent.copy(alpha = 0.7f) else os.accent, fontSize = fs(d, 0.27f), fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, lineHeight = fs(d, 0.25f))
                 }
             }
             Column {
@@ -282,7 +310,7 @@ private fun MinimalFace(os: Os, now: LocalDateTime, d: Dp) {
                     Spacer(Modifier.width(10.dp))
                     Icon(Icons.Filled.BatteryStd, null, tint = Emerald400, modifier = Modifier.size(d * 0.05f))
                     Text("${os.battery}%", color = Z400, fontSize = fs(d, 0.052f), fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                    Box(
+                    if (!simple) Box(
                         Modifier.size(d * 0.13f).clip(CircleShape).background(Z900).clickable { os.navigate(V.MENU) },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Menu, null, tint = Z200, modifier = Modifier.size(d * 0.065f)) }

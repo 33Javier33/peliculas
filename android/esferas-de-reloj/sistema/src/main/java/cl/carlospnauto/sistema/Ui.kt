@@ -169,13 +169,7 @@ fun OsRoot(os: Os) {
         ) {
             val d = maxWidth
             if (os.ambient) {
-                if (os.aodFull && os.aod && !os.powerSave) {
-                    // Esfera completa, atenuada y con los segundos en 00
-                    Box(Modifier.fillMaxSize()) {
-                        WatchFace(os, now.withSecond(0), d)
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-                    }
-                } else Aod(os, now, d, preview = false)
+                Aod(os, now, d, preview = false)
                 return@BoxWithConstraints
             }
 
@@ -280,20 +274,15 @@ fun Aod(os: Os, now: LocalDateTime, d: Dp, preview: Boolean) {
             .then(if (preview) Modifier.clickable { os.preview = false; os.feedback() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (preview && os.aodFull && os.aod && !os.powerSave) {
-            Box(Modifier.fillMaxSize()) {
-                WatchFace(os, now.withSecond(0), d)
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-            }
-        } else if (os.aod && !os.powerSave) {
-            Column(Modifier.alpha(0.5f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "%02d:%02d".format(hour(os, now), now.minute),
-                    color = Z300, fontSize = fs(d, 0.2f), fontWeight = FontWeight.Light,
-                    fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
-                )
-                Text("${dayOf(now)} ${now.dayOfMonth}", color = Z500, fontSize = fs(d, 0.06f), letterSpacing = 3.sp)
-            }
+        // Cada esfera tiene su propia pantalla de bajo consumo (la analógica sigue analógica, sin segundero)
+        if (os.aod && !os.powerSave) {
+            if (os.aodFull) {
+                // Esfera completa, atenuada y con los segundos en 00
+                Box(Modifier.fillMaxSize()) {
+                    WatchFace(os, now.withSecond(0), d, aod = AOD_FULL)
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                }
+            } else WatchFace(os, now.withSecond(0), d, aod = AOD_SIMPLE)
         }
         if (preview) {
             Text(

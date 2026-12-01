@@ -77,18 +77,23 @@ private val MODULE_ICONS = listOf(Icons.Filled.MonitorHeart, Icons.Filled.WbClou
 /** Esfera: barra de estado, la hora (3 estilos) y abajo el módulo que cambia con la rueda */
 @Composable
 fun UltraFace(u: Ultra, now: LocalDateTime, d: Dp, ambient: Boolean = false) {
+    val analog = u.face == "chrono"
+    Box(Modifier.fillMaxSize().background(if (analog) S950 else Color.Black)) {
+    // Analógica: esfera completa con las marcas en el borde (como un reloj de verdad)
+    if (analog) DialMarks(full = !ambient)
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(S950, Color.Black, S950)))
-            .padding(top = d * 0.075f, bottom = d * 0.04f),
+            .then(if (analog) Modifier else Modifier.background(Brush.verticalGradient(listOf(S950, Color.Black, S950))))
+            .padding(top = d * (if (analog) 0.17f else 0.075f), bottom = d * 0.04f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         StatusBar(u, now, d)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when (u.face) {
-                "chrono" -> ChronoTime(u, now, d)
+                "chrono" -> {}
                 "cyber" -> CyberTime(u, now, d)
+                "retro" -> RetroTime(u, now, d)
                 else -> ModularTime(u, now, d, ambient)
             }
         }
@@ -104,6 +109,150 @@ fun UltraFace(u: Ultra, now: LocalDateTime, d: Dp, ambient: Boolean = false) {
             Spacer(Modifier.height(d * 0.02f))
             Dock(u, d)
         }
+    }
+    // Las manecillas van encima de todo, de borde a borde
+    if (analog) DialHands(u, now, seconds = !ambient)
+    }
+}
+
+/** Marcas de la esfera analógica en el borde de la pantalla */
+@Composable
+fun DialMarks(full: Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        val c = center
+        val r = size.minDimension / 2
+        if (full) {
+            drawCircle(Brush.verticalGradient(listOf(S900, Color.Black)), r * 0.97f, c)
+            drawCircle(S800, r * 0.97f, c, style = Stroke(r * 0.015f))
+        }
+        for (i in 0 until 60) {
+            val major = i % 15 == 0
+            val hourMark = i % 5 == 0
+            if (!full && !hourMark) continue
+            val ang = Math.toRadians(i * 6.0 - 90)
+            val outer = r * 0.92f
+            val inner = when { major -> r * 0.80f; hourMark -> r * 0.85f; else -> r * 0.89f }
+            drawLine(
+                if (!full) (if (major) S300 else S600) else if (major) Color.White else if (hourMark) S400 else S700,
+                Offset(c.x + cos(ang).toFloat() * inner, c.y + sin(ang).toFloat() * inner),
+                Offset(c.x + cos(ang).toFloat() * outer, c.y + sin(ang).toFloat() * outer),
+                strokeWidth = if (major) r * 0.035f else if (hourMark) r * 0.022f else r * 0.008f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/** Manecillas grandes; en bajo consumo, huecas y sin segundero */
+@Composable
+fun DialHands(u: Ultra, now: LocalDateTime, seconds: Boolean, hollow: Boolean = false) {
+    Canvas(Modifier.fillMaxSize()) {
+        val c = center
+        val r = size.minDimension / 2
+        fun hand(deg: Double, len: Float, w: Float, color: Color, tail: Float = 0.1f) {
+            val ang = Math.toRadians(deg - 90)
+            val dx = cos(ang).toFloat()
+            val dy = sin(ang).toFloat()
+            drawLine(color, Offset(c.x - dx * r * tail, c.y - dy * r * tail), Offset(c.x + dx * len, c.y + dy * len), w, StrokeCap.Round)
+        }
+        val h = (now.hour % 12) * 30.0 + now.minute * 0.5
+        val m = now.minute * 6.0 + now.second * 0.1
+        if (hollow) {
+            hand(h, r * 0.48f, r * 0.06f, S300); hand(h, r * 0.48f, r * 0.03f, Color.Black)
+            hand(m, r * 0.70f, r * 0.045f, S300); hand(m, r * 0.70f, r * 0.02f, Color.Black)
+            drawCircle(S300, r * 0.045f, c); drawCircle(Color.Black, r * 0.02f, c)
+            return@Canvas
+        }
+        hand(h, r * 0.48f, r * 0.06f, Color.White)
+        hand(m, r * 0.70f, r * 0.04f, S300)
+        if (seconds) hand(now.second * 6.0, r * 0.82f, r * 0.016f, u.accent, 0.18f)
+        drawCircle(Color.White, r * 0.055f, c)
+        drawCircle(S900, r * 0.025f, c)
+    }
+}
+
+// ===== 4. Retro LCD (como la esfera Electro) =====
+val LcdBg = Color(0xFFAEBB96)
+val LcdInk = Color(0xFF17200F)
+
+@Composable
+fun RetroTime(u: Ultra, now: LocalDateTime, d: Dp, dim: Boolean = false) {
+    val ink = if (dim) S400 else LcdInk
+    val ghost = if (dim) Color.Transparent else LcdInk.copy(alpha = 0.07f)
+    Column(
+        Modifier.width(d * 0.76f).clip(RoundedCornerShape(10.dp))
+            .background(if (dim) Color.Black else LcdBg)
+            .border(2.dp, if (dim) S700 else S600, RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(DAYS[now.dayOfWeek.value % 7], color = ink, fontSize = fs(d, 0.04f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+            Text(if (u.is24) "24H" else if (now.hour < 12) "AM" else "PM", color = ink, fontSize = fs(d, 0.034f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.width(6.dp))
+            Text("%d-%d".format(now.monthValue, now.dayOfMonth), color = ink, fontSize = fs(d, 0.04f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+        Canvas(Modifier.fillMaxWidth().height(d * 0.16f)) {
+            val h = size.height * 0.92f
+            val w = h * 0.5f
+            val gap = w * 0.22f
+            val col = w * 0.42f
+            val sw = w * 0.62f
+            val sh = h * 0.6f
+            val total = w * 4 + gap * 2 + col + gap * 1.5f + sw * 2 + gap * 0.5f
+            var x = (size.width - total) / 2
+            val y = (size.height - h) / 2
+            val canvas = drawContext.canvas
+            canvas.save()
+            canvas.translate(size.height * 0.1f, 0f)
+            canvas.skew(-0.1f, 0f)
+            val hh = "%02d".format(hourOf(u, now))
+            val mm = "%02d".format(now.minute)
+            for ((i, ch) in (hh + mm).withIndex()) {
+                seg7(ch, x, y, w, h, ink, ghost)
+                x += w
+                if (i == 1) {
+                    val dd = w * 0.13f
+                    drawRect(ink, Offset(x + col / 2 - dd, y + h * 0.3f - dd), androidx.compose.ui.geometry.Size(dd * 2, dd * 2))
+                    drawRect(ink, Offset(x + col / 2 - dd, y + h * 0.7f - dd), androidx.compose.ui.geometry.Size(dd * 2, dd * 2))
+                    x += col
+                } else x += gap
+            }
+            x += gap * 0.5f
+            val ss = "%02d".format(now.second)
+            seg7(ss[0], x, y + h - sh, sw, sh, ink, ghost)
+            seg7(ss[1], x + sw + gap * 0.5f, y + h - sh, sw, sh, ink, ghost)
+            canvas.restore()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("♥ ${if (u.heartRate > 0) u.heartRate else "--"}", color = ink, fontSize = fs(d, 0.04f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+            Text("BAT ${u.battery}%", color = ink, fontSize = fs(d, 0.04f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+private val SEG = intArrayOf(0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F)
+
+/** Dígito de 7 segmentos con sus segmentos apagados apenas visibles */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.seg7(ch: Char, x: Float, y: Float, w: Float, h: Float, on: Color, ghost: Color) {
+    val mask = if (ch.isDigit()) SEG[ch - '0'] else 0
+    val t = w * 0.2f
+    val g = t * 0.12f
+    fun hs(x0: Float, y0: Float, len: Float) = Path().apply {
+        moveTo(x0 + g, y0); lineTo(x0 + g + t / 2, y0 - t / 2); lineTo(x0 + len - g - t / 2, y0 - t / 2)
+        lineTo(x0 + len - g, y0); lineTo(x0 + len - g - t / 2, y0 + t / 2); lineTo(x0 + g + t / 2, y0 + t / 2); close()
+    }
+    fun vs(x0: Float, y0: Float, len: Float) = Path().apply {
+        moveTo(x0, y0 + g); lineTo(x0 + t / 2, y0 + g + t / 2); lineTo(x0 + t / 2, y0 + len - g - t / 2)
+        lineTo(x0, y0 + len - g); lineTo(x0 - t / 2, y0 + len - g - t / 2); lineTo(x0 - t / 2, y0 + g + t / 2); close()
+    }
+    val half = h / 2
+    val segs = listOf(
+        hs(x, y + t / 2, w), vs(x + w - t / 2, y + t / 2, half - t / 2), vs(x + w - t / 2, y + half, half - t / 2),
+        hs(x, y + h - t / 2, w), vs(x + t / 2, y + half, half - t / 2), vs(x + t / 2, y + t / 2, half - t / 2), hs(x, y + half, w),
+    )
+    segs.forEachIndexed { i, p ->
+        val lit = (mask shr i) and 1 == 1
+        if (lit) drawPath(p, on) else if (ghost.alpha > 0f) drawPath(p, ghost)
     }
 }
 
@@ -134,41 +283,6 @@ private fun ModularTime(u: Ultra, now: LocalDateTime, d: Dp, ambient: Boolean) {
             "%02d".format(now.second), color = S400, fontSize = fs(d, 0.05f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
             modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(S900).border(1.dp, S800, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
         )
-    }
-}
-
-// ===== 2. Cronógrafo analógico =====
-@Composable
-private fun ChronoTime(u: Ultra, now: LocalDateTime, d: Dp) {
-    Box(
-        Modifier.size(d * 0.36f).clip(CircleShape).background(S950.copy(alpha = 0.9f)).border(1.dp, S700, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        val f = fs(d, 0.035f)
-        Text("12", color = S400, fontSize = f, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
-        Text("6", color = S400, fontSize = f, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp))
-        Text("9", color = S400, fontSize = f, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterStart).padding(start = 5.dp))
-        Text("3", color = S400, fontSize = f, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp))
-        Canvas(Modifier.fillMaxSize()) {
-            val c = center
-            val r = size.minDimension / 2
-            for (i in 0 until 60) {
-                if (i % 15 == 0) continue
-                val ang = Math.toRadians(i * 6.0 - 90)
-                val outer = r * 0.95f
-                val inner = if (i % 5 == 0) r * 0.86f else r * 0.91f
-                drawLine(if (i % 5 == 0) S500 else S800, Offset(c.x + cos(ang).toFloat() * inner, c.y + sin(ang).toFloat() * inner), Offset(c.x + cos(ang).toFloat() * outer, c.y + sin(ang).toFloat() * outer), r * 0.018f)
-            }
-            fun hand(deg: Double, len: Float, w: Float, color: Color) {
-                val ang = Math.toRadians(deg - 90)
-                drawLine(color, c, Offset(c.x + cos(ang).toFloat() * len, c.y + sin(ang).toFloat() * len), w, StrokeCap.Round)
-            }
-            hand((now.hour % 12) * 30.0 + now.minute * 0.5, r * 0.5f, r * 0.085f, Color.White)
-            hand(now.minute * 6.0, r * 0.72f, r * 0.055f, S300)
-            hand(now.second * 6.0, r * 0.8f, r * 0.025f, Amber400)
-            drawCircle(Amber400, r * 0.08f, c)
-            drawCircle(Color.Black, r * 0.03f, c)
-        }
     }
 }
 

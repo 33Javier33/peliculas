@@ -239,7 +239,7 @@ fun SettingsDisplay(os: Os, now: LocalDateTime) {
                 Column {
                     CardTitle(Icons.Filled.Visibility, Amber400, "Bajo consumo muestra")
                     Spacer(Modifier.height(7.dp))
-                    Chips(listOf("hora" to "Solo hora", "completa" to "Todo"), if (os.aodFull) "completa" else "hora", Amber600, 2) {
+                    Chips(listOf("hora" to "Simple", "completa" to "Completa"), if (os.aodFull) "completa" else "hora", Amber600, 2) {
                         os.changeAodFull(it == "completa")
                     }
                 }

@@ -118,7 +118,7 @@ class Os(private val ctx: Context) {
         aodFull = full
         save()
         feedback("toggle")
-        toast(if (full) "Bajo consumo: esfera completa" else "Bajo consumo: solo la hora", Amber400)
+        toast(if (full) "Bajo consumo: esfera completa" else "Bajo consumo: esfera simple", Amber400)
     }
 
     fun refresh() {
