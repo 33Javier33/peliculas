@@ -234,6 +234,17 @@ fun SettingsDisplay(os: Os, now: LocalDateTime) {
         item {
             ToggleRow("Siempre activa", "Muestra la hora al suspender", os.aod, Icons.Filled.Visibility, Amber) { os.toggle("aod") }
         }
+        item {
+            CardBox {
+                Column {
+                    CardTitle(Icons.Filled.Visibility, Amber400, "Bajo consumo muestra")
+                    Spacer(Modifier.height(7.dp))
+                    Chips(listOf("hora" to "Solo hora", "completa" to "Todo"), if (os.aodFull) "completa" else "hora", Amber600, 2) {
+                        os.changeAodFull(it == "completa")
+                    }
+                }
+            }
+        }
         if (!os.canWrite) item {
             MenuRow(Icons.Filled.Tune, solid(Amber.copy(alpha = 0.15f)), Amber400, "Permitir ajustes del sistema", "Para cambiar el brillo y la suspensión de todo el reloj", round = false) {
                 os.feedback(); os.askWrite()

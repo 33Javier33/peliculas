@@ -15,6 +15,15 @@ export interface WatchFace {
 
 export const WATCH_FACES: WatchFace[] = [
   {
+    id: 'ultra',
+    name: 'Pulso Ultra',
+    file: 'Esfera-Ultra.apk',
+    description:
+      'Segundo sistema para el reloj, táctico: la hora en 3 estilos (táctica modular, cronógrafo o cyber HUD) y abajo un módulo que cambia al girar la rueda o el bisel: pulso en vivo con su onda, clima con temporizador de sesión, música con ecualizador y botones, y brújula con altitud. Panel rápido, linterna, pantalla FSTN verde de bajo consumo, botón lateral programable y configuración completa.',
+    features: ['Pantalla de inicio', 'Rueda y bisel', '3 esferas', '4 módulos', 'Pulso en vivo', 'Clima', 'Temporizador', 'Música', 'Brújula', 'Altitud', 'Pantalla FSTN', 'Linterna', 'PulsoMusic', 'PulsoMedia'],
+    added: '2026-12-01',
+  },
+  {
     id: 'sistema',
     name: 'Pulso OS',
     file: 'Esfera-Sistema.apk',
@@ -248,13 +257,27 @@ const COMMON = [
 ]
 
 export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
+  ultra: {
+    gallery: 4,
+    long: 'Pulso Ultra es un segundo sistema para el reloj, pensado para relojes con rueda o bisel. Arriba la fecha, el GPS o el modo avión y la batería; al medio la hora en táctica modular (números grandes con segundos), cronógrafo analógico o cyber HUD. Abajo, cuatro módulos que cambias girando la rueda o el bisel, deslizando a los lados o tocando sus pestañas: Pulso (ritmo en vivo con su onda al ritmo del corazón, calorías, pasos y meta), Clima (temperatura, estado y humedad del lugar, y un temporizador de sesión: toca para iniciar o pausar, mantén para reiniciar), Música (lo que suena en PulsoMusic o PulsoMedia con ecualizador, pausa y siguiente) y Brújula (rumbo real con la rosa que apunta al norte y la altitud del barómetro). Abajo, el panel rápido, Ajustes y el cambio de esfera. Desliza hacia abajo para el control rápido y hacia arriba para las apps. En los menús la rueda desplaza la lista. El botón lateral libre hace lo que elijas: pantalla FSTN, cambiar módulo, linterna o medir el pulso.',
+    customize: [
+      'Esfera: táctica modular, cronógrafo o cyber HUD',
+      'Bajo consumo: solo la hora, la esfera completa atenuada (segundos en 00) o la pantalla FSTN verde',
+      'Brillo automático o a mano, suspensión en 15, 30 o 60 segundos y letra normal o grande',
+      'Volumen, vibración (apagada, suave o fuerte), No molestar y sonidos al tocar',
+      'Botón lateral: pantalla FSTN, cambiar módulo, linterna o medir pulso',
+      'Pulso continuo, alerta sobre 120 BPM, meta de pasos y minutos de la sesión',
+      'Estado de la batería (temperatura, voltaje y salud) y diagnóstico de sensores',
+    ],
+  },
   sistema: {
     gallery: 4,
     long: 'Pulso OS cambia la pantalla de inicio del reloj. En la esfera: la fecha, la batería, la hora grande con segundos, los pasos con su meta y el ritmo cardíaco en vivo; desliza hacia abajo para el centro de control y hacia arriba para las apps. El menú abre PulsoMusic, PulsoMedia y todas las apps del reloj. El centro de control tiene Wi-Fi, Bluetooth, No molestar, modo avión, ahorro de energía y el brillo. La configuración trae pantalla y brillo (automático o a mano, suspensión y pantalla siempre activa), conectividad, sonido y vibración (volumen, No molestar, intensidad de vibración), esferas, salud (pulso continuo, aviso de sedentarismo y meta de pasos), batería y sistema (modelo, versión, almacenamiento, reiniciar y restaurar). Se abre como app o se elige como inicio del reloj: entonces el botón de la corona abre el menú y vuelve a la esfera. Android no deja que otra app cambie Wi-Fi, Bluetooth, modo avión, NFC ni ahorro de energía: Pulso OS muestra su estado y abre su ajuste con un toque.',
     customize: [
       'Esfera: digital deportiva, analógica clásica o minimalista OLED',
       'Brillo automático o a mano (con ahorro de energía queda en 45 % como máximo)',
-      'Suspensión de pantalla en 15, 30 o 60 segundos y pantalla siempre activa',
+      'Suspensión de pantalla en 15, 30 o 60 segundos y pantalla siempre activa: solo la hora o la esfera completa (segundos en 00)',
+      'Rueda o bisel: desplaza los menús; en la esfera abre las apps o el centro de control',
       'Volumen, No molestar, intensidad de vibración y sonidos al tocar',
       'Pulso continuo o manual, aviso de sedentarismo cada hora y meta diaria de pasos',
       'Restaurar ajustes deja todo como recién instalado',

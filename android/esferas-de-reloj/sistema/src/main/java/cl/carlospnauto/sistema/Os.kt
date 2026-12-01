@@ -58,6 +58,8 @@ class Os(private val ctx: Context) {
     var brightness by mutableIntStateOf(p.getInt("brillo", 85))
     var timeout by mutableIntStateOf(p.getInt("suspension", 30))
     var aod by mutableStateOf(p.getBoolean("aod", true))
+    /** Bajo consumo: solo la hora o la esfera completa atenuada (segundos en 00) */
+    var aodFull by mutableStateOf(p.getBoolean("aod_completa", false))
     var vibration by mutableStateOf(p.getString("vibracion", "media") ?: "media")
     var sounds by mutableStateOf(p.getBoolean("sonidos", true))
     var face by mutableStateOf(p.getString("esfera", "sport") ?: "sport")
@@ -94,6 +96,30 @@ class Os(private val ctx: Context) {
     var onDisplay: () -> Unit = {}
     var onHealth: () -> Unit = {}
     var onMeasure: () -> Unit = {}
+    /** Rueda o bisel: lo que hace en la pantalla abierta (desplazar la lista) */
+    var rotary: ((Float) -> Unit)? = null
+    private var spin = 0f
+
+    /** Rueda o bisel girado: en la esfera abre las apps (abajo) o el centro de control (arriba) */
+    fun rotate(px: Float) {
+        if (preview) { preview = false; return }
+        lastTouch = SystemClock.uptimeMillis()
+        if (view == V.FACE) {
+            spin += px
+            if (spin > 90f) { spin = 0f; navigate(V.MENU) }
+            else if (spin < -90f) { spin = 0f; navigate(V.QUICK) }
+            return
+        }
+        spin = 0f
+        rotary?.invoke(px)
+    }
+
+    fun changeAodFull(full: Boolean) {
+        aodFull = full
+        save()
+        feedback("toggle")
+        toast(if (full) "Bajo consumo: esfera completa" else "Bajo consumo: solo la hora", Amber400)
+    }
 
     fun refresh() {
         battery = Sys.battery(ctx)
@@ -116,6 +142,7 @@ class Os(private val ctx: Context) {
             .putInt("brillo", brightness)
             .putInt("suspension", timeout)
             .putBoolean("aod", aod)
+            .putBoolean("aod_completa", aodFull)
             .putString("vibracion", vibration)
             .putBoolean("sonidos", sounds)
             .putString("esfera", face)
@@ -127,7 +154,7 @@ class Os(private val ctx: Context) {
 
     /** Restaurar ajustes: deja todo como recién instalado (los pasos de hoy se mantienen) */
     fun reset() {
-        autoBrightness = true; brightness = 85; timeout = 30; aod = true; vibration = "media"; sounds = true
+        autoBrightness = true; brightness = 85; timeout = 30; aod = true; aodFull = false; vibration = "media"; sounds = true
         face = "sport"; continuousHr = true; sedentary = true; stepGoal = 10000
         save()
         Sedentary.schedule(ctx, true)

@@ -46,6 +46,14 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,10 +148,16 @@ fun OsRoot(os: Os) {
             if (os.preview) os.preview = false else os.back()
         }
 
+        // La rueda o el bisel llega siempre a la pantalla de inicio (y de ahí a la lista abierta)
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(os.view, os.ambient, os.preview, os.booting) { runCatching { focus.requestFocus() } }
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
+                .onRotaryScrollEvent { os.rotate(it.verticalScrollPixels); true }
+                .focusRequester(focus)
+                .focusable()
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -155,7 +169,13 @@ fun OsRoot(os: Os) {
         ) {
             val d = maxWidth
             if (os.ambient) {
-                Aod(os, now, d, preview = false)
+                if (os.aodFull && os.aod && !os.powerSave) {
+                    // Esfera completa, atenuada y con los segundos en 00
+                    Box(Modifier.fillMaxSize()) {
+                        WatchFace(os, now.withSecond(0), d)
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                    }
+                } else Aod(os, now, d, preview = false)
                 return@BoxWithConstraints
             }
 
@@ -260,7 +280,12 @@ fun Aod(os: Os, now: LocalDateTime, d: Dp, preview: Boolean) {
             .then(if (preview) Modifier.clickable { os.preview = false; os.feedback() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (os.aod && !os.powerSave) {
+        if (preview && os.aodFull && os.aod && !os.powerSave) {
+            Box(Modifier.fillMaxSize()) {
+                WatchFace(os, now.withSecond(0), d)
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            }
+        } else if (os.aod && !os.powerSave) {
             Column(Modifier.alpha(0.5f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     "%02d:%02d".format(hour(os, now), now.minute),
@@ -322,6 +347,11 @@ private fun Boot(os: Os) {
 @Composable
 fun Screen(os: Os, now: LocalDateTime, title: String, back: V, content: ScalingLazyListScope.() -> Unit) {
     val state = rememberScalingLazyListState()
+    val scope = rememberCoroutineScope()
+    DisposableEffect(state) {
+        os.rotary = { px -> scope.launch { state.scrollBy(px) } }
+        onDispose { os.rotary = null }
+    }
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize().background(Color.Black),
         state = state,
