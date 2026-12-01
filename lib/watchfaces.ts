@@ -15,6 +15,15 @@ export interface WatchFace {
 
 export const WATCH_FACES: WatchFace[] = [
   {
+    id: 'hybrid',
+    name: 'Pulso Hybrid',
+    file: 'Esfera-Hybrid.apk',
+    description:
+      'Tercer sistema para el reloj, con 6 esferas analógicas y hora digital (cronógrafo clásico, aviador GMT, buceo 300M, esqueleto con engranajes, Bauhaus y táctico con doble LCD). Cajón de apps que abre las del reloj (salud, ejercicio, teléfono, mensajes, alarma, temporizador, Play Store), panel rápido de dos páginas, notificaciones reales, mosaicos de salud, pulso, clima y música, y todos los ajustes del reloj.',
+    features: ['Pantalla de inicio', '6 esferas', 'Analógica + digital', 'Cajón de apps', 'Notificaciones', 'Mosaicos', 'Panel rápido', 'Cronómetro', 'Brújula', 'Linterna', 'Ajustes del reloj', 'PulsoMusic', 'PulsoMedia'],
+    added: '2026-12-01',
+  },
+  {
     id: 'ultra',
     name: 'Pulso Ultra',
     file: 'Esfera-Ultra.apk',
@@ -257,6 +266,19 @@ const COMMON = [
 ]
 
 export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
+  hybrid: {
+    gallery: 4,
+    long: 'Pulso Hybrid es un tercer sistema para el reloj, pensado para relojes con bisel o rueda como los TicWatch. Trae 6 esferas analógicas con hora digital: Cronógrafo clásico (subesferas de pulso y pasos y ventana digital), Aviador GMT (aguja 24 h naranja y hora UTC), Buceo 300M (olas azules y doble ventana con clima y batería), Esqueleto tourbillon (engranajes que giran y números romanos), Bauhaus minimalista (esfera clara y segundero rojo) y Táctico ana-digi (dos pantallas LCD y manecillas caladas). Mantén presionada la esfera para cambiarla. Desliza hacia arriba para el cajón de apps (cuadrícula o lista), que abre las apps del propio reloj: salud, ejercicio, teléfono, mensajes, alarma, temporizador, buscar teléfono y Play Store, además de PulsoMusic y PulsoMedia. Hacia abajo está el panel rápido de dos páginas; a la izquierda, las notificaciones reales (tócalas para abrirlas o bórralas todas), y a la derecha los mosaicos de salud, pulso, clima y música. El bisel o la rueda pasa entre esfera, notificaciones y mosaicos, y desplaza los menús. En Ajustes están los del sistema Pulso Hybrid y accesos directos a todos los menús del reloj: pantalla, sonido, conectividad, aplicaciones, ubicación, seguridad, accesibilidad, fecha y hora, idioma e información.',
+    customize: [
+      'Esfera: cronógrafo clásico, aviador GMT, buceo 300M, esqueleto tourbillon, Bauhaus minimalista o táctico ana-digi',
+      'Segundero suave (barrido) o por segundos',
+      'Siempre activa: la esfera simple (manecillas huecas sin segundero) o la esfera completa atenuada',
+      'Brillo automático o a mano y pantalla apagada tras 15, 30 o 60 segundos',
+      'Modo de sonido (sonido, vibrar o silencio), volumen, No molestar y sonidos al tocar',
+      'Pulso continuo y meta diaria de pasos (6.000, 10.000 o 12.000)',
+      'Cajón de apps en cuadrícula o en lista',
+    ],
+  },
   ultra: {
     gallery: 4,
     long: 'Pulso Ultra es un segundo sistema para el reloj, pensado para relojes con rueda o bisel. Arriba la fecha, el GPS o el modo avión y la batería; al medio la hora en táctica modular (números grandes con segundos), analógica con sus marcas en el borde y manecillas de lado a lado, cyber HUD o retro LCD (pantalla de cristal líquido con segmentos y sus «8» apagados, día, fecha, pulso y batería). Abajo, cuatro módulos que cambias girando la rueda o el bisel, deslizando a los lados o tocando sus pestañas: Pulso (ritmo en vivo con su onda al ritmo del corazón, calorías, pasos y meta), Clima (temperatura, estado y humedad del lugar, y un temporizador de sesión: toca para iniciar o pausar, mantén para reiniciar), Música (lo que suena en PulsoMusic o PulsoMedia con ecualizador, pausa y siguiente) y Brújula (rumbo real con la rosa que apunta al norte y la altitud del barómetro). Abajo, el panel rápido, Ajustes y el cambio de esfera. Desliza hacia abajo para el control rápido y hacia arriba para las apps. En los menús la rueda desplaza la lista. El botón lateral libre hace lo que elijas: pantalla FSTN, cambiar módulo, linterna o medir el pulso.',
