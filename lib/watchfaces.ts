@@ -19,8 +19,8 @@ export const WATCH_FACES: WatchFace[] = [
     name: 'Pulso Ultra',
     file: 'Esfera-Ultra.apk',
     description:
-      'Segundo sistema para el reloj, táctico: la hora en 3 estilos (táctica modular, cronógrafo o cyber HUD) y abajo un módulo que cambia al girar la rueda o el bisel: pulso en vivo con su onda, clima con temporizador de sesión, música con ecualizador y botones, y brújula con altitud. Panel rápido, linterna, pantalla FSTN verde de bajo consumo, botón lateral programable y configuración completa.',
-    features: ['Pantalla de inicio', 'Rueda y bisel', '3 esferas', '4 módulos', 'Pulso en vivo', 'Clima', 'Temporizador', 'Música', 'Brújula', 'Altitud', 'Pantalla FSTN', 'Linterna', 'PulsoMusic', 'PulsoMedia'],
+      'Segundo sistema para el reloj, táctico: la hora en 4 estilos (táctica modular, analógica de borde a borde, cyber HUD o retro LCD como la Electro) y abajo un módulo que cambia al girar la rueda o el bisel: pulso en vivo con su onda, clima con temporizador de sesión, música con ecualizador y botones, y brújula con altitud. Panel rápido, linterna, pantalla FSTN verde de bajo consumo, botón lateral programable y configuración completa.',
+    features: ['Pantalla de inicio', 'Rueda y bisel', '4 esferas', 'Retro LCD', '4 módulos', 'Pulso en vivo', 'Clima', 'Temporizador', 'Música', 'Brújula', 'Altitud', 'Pantalla FSTN', 'Linterna', 'PulsoMusic', 'PulsoMedia'],
     added: '2026-12-01',
   },
   {
@@ -259,10 +259,10 @@ const COMMON = [
 export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
   ultra: {
     gallery: 4,
-    long: 'Pulso Ultra es un segundo sistema para el reloj, pensado para relojes con rueda o bisel. Arriba la fecha, el GPS o el modo avión y la batería; al medio la hora en táctica modular (números grandes con segundos), cronógrafo analógico o cyber HUD. Abajo, cuatro módulos que cambias girando la rueda o el bisel, deslizando a los lados o tocando sus pestañas: Pulso (ritmo en vivo con su onda al ritmo del corazón, calorías, pasos y meta), Clima (temperatura, estado y humedad del lugar, y un temporizador de sesión: toca para iniciar o pausar, mantén para reiniciar), Música (lo que suena en PulsoMusic o PulsoMedia con ecualizador, pausa y siguiente) y Brújula (rumbo real con la rosa que apunta al norte y la altitud del barómetro). Abajo, el panel rápido, Ajustes y el cambio de esfera. Desliza hacia abajo para el control rápido y hacia arriba para las apps. En los menús la rueda desplaza la lista. El botón lateral libre hace lo que elijas: pantalla FSTN, cambiar módulo, linterna o medir el pulso.',
+    long: 'Pulso Ultra es un segundo sistema para el reloj, pensado para relojes con rueda o bisel. Arriba la fecha, el GPS o el modo avión y la batería; al medio la hora en táctica modular (números grandes con segundos), analógica con sus marcas en el borde y manecillas de lado a lado, cyber HUD o retro LCD (pantalla de cristal líquido con segmentos y sus «8» apagados, día, fecha, pulso y batería). Abajo, cuatro módulos que cambias girando la rueda o el bisel, deslizando a los lados o tocando sus pestañas: Pulso (ritmo en vivo con su onda al ritmo del corazón, calorías, pasos y meta), Clima (temperatura, estado y humedad del lugar, y un temporizador de sesión: toca para iniciar o pausar, mantén para reiniciar), Música (lo que suena en PulsoMusic o PulsoMedia con ecualizador, pausa y siguiente) y Brújula (rumbo real con la rosa que apunta al norte y la altitud del barómetro). Abajo, el panel rápido, Ajustes y el cambio de esfera. Desliza hacia abajo para el control rápido y hacia arriba para las apps. En los menús la rueda desplaza la lista. El botón lateral libre hace lo que elijas: pantalla FSTN, cambiar módulo, linterna o medir el pulso.',
     customize: [
-      'Esfera: táctica modular, cronógrafo o cyber HUD',
-      'Bajo consumo: solo la hora, la esfera completa atenuada (segundos en 00) o la pantalla FSTN verde',
+      'Esfera: táctica modular, analógica, cyber HUD o retro LCD',
+      'Bajo consumo: la esfera simple (la analógica sigue analógica, sin segundero), la esfera completa atenuada (segundos en 00) o la pantalla FSTN verde',
       'Brillo automático o a mano, suspensión en 15, 30 o 60 segundos y letra normal o grande',
       'Volumen, vibración (apagada, suave o fuerte), No molestar y sonidos al tocar',
       'Botón lateral: pantalla FSTN, cambiar módulo, linterna o medir pulso',
@@ -276,7 +276,7 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
     customize: [
       'Esfera: digital deportiva, analógica clásica o minimalista OLED',
       'Brillo automático o a mano (con ahorro de energía queda en 45 % como máximo)',
-      'Suspensión de pantalla en 15, 30 o 60 segundos y pantalla siempre activa: solo la hora o la esfera completa (segundos en 00)',
+      'Suspensión de pantalla en 15, 30 o 60 segundos y pantalla siempre activa: cada esfera con su versión simple (la analógica sin segundero) o completa (segundos en 00)',
       'Rueda o bisel: desplaza los menús; en la esfera abre las apps o el centro de control',
       'Volumen, No molestar, intensidad de vibración y sonidos al tocar',
       'Pulso continuo o manual, aviso de sedentarismo cada hora y meta diaria de pasos',
