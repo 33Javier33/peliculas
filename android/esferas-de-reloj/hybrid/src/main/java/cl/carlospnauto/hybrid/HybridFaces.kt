@@ -82,7 +82,7 @@ fun HybridFace(u: Hybrid, now: LocalDateTime, secF: Float, d: Dp, aod: Int = AOD
     val ss = "%02d".format(if (live) now.second else 0)
     val date = dateOf(now)
     val f = u.face
-    Box(Modifier.fillMaxSize().background(if (simple) Color.Black else faceBg(f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(if (simple) Brush.verticalGradient(listOf(Color.Black, Color.Black)) else faceBg(f)), contentAlignment = Alignment.Center) {
         // Fondo propio de cada esfera
         if (!simple) when (f) {
             "diver" -> Canvas(Modifier.fillMaxSize()) { waves() }
