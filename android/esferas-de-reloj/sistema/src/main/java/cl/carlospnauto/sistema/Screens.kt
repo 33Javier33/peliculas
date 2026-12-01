@@ -329,7 +329,33 @@ fun SettingsFaces(os: Os, now: LocalDateTime) {
         Triple("minimal", "Minimalista OLED", "Letra limpia de alto contraste y bajo consumo."),
     )
     val tint = mapOf("sport" to Blue, "analog" to Amber, "minimal" to Emerald)
+    val installed = remember { Wall.installed(os.context) }
+    val current = remember { Wall.current(os.context) }
     Screen(os, now, "Esferas", V.SETTINGS) {
+        item { Text("ESFERAS INSTALADAS", color = Z500, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
+        items(installed, key = { it.pkg + "/" + it.cls }) { f ->
+            val active = os.face == Wall.FACE && current?.packageName == f.pkg && current.className == f.cls
+            CardBox(border = if (active) Blue else Z800, onClick = {
+                os.changeFace(Wall.FACE)
+                if (!Wall.set(os.context, f)) os.toast("Elígela en la app del teléfono")
+                scope.launch { delay(350); os.navigate(V.FACE) }
+            }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(f.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                    if (f.ours) Text("TIENDA", color = Amber400, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    if (active) Text("  ✓", color = Blue400, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            CardBox(border = if (os.face == Wall.FACE) Blue else Z800, onClick = { os.changeFace(Wall.FACE); scope.launch { delay(350); os.navigate(V.FACE) } }) {
+                Column {
+                    Text("Usar la esfera puesta en el reloj", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Con los menús, notificaciones y gestos de Pulso OS", color = Z300, fontSize = 11.sp, lineHeight = 14.sp)
+                }
+            }
+        }
+        item { Text("ESFERAS DE PULSO OS", color = Z500, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 6.dp)) }
         items(styles, key = { it.first }) { (id, name, desc) ->
             val active = os.face == id
             val c = tint.getValue(id)

@@ -35,6 +35,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +67,7 @@ const val AOD_SIMPLE = 2
 @Composable
 fun WatchFace(os: Os, now: LocalDateTime, d: Dp, aod: Int = AOD_NONE) {
     when (os.face) {
+        Wall.FACE -> InstalledFace()
         "analog" -> AnalogFace(os, now, d, aod)
         "minimal" -> MinimalFace(os, now, d, aod)
         else -> SportFace(os, now, d, aod)
@@ -318,4 +322,11 @@ private fun MinimalFace(os: Os, now: LocalDateTime, d: Dp, aod: Int) {
             }
         }
     }
+}
+
+/** La esfera puesta en el reloj, detrás del sistema: los toques se le pasan a ella */
+@Composable
+fun InstalledFace() {
+    val view = LocalView.current
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { Wall.tap(view, it.x, it.y) }) })
 }

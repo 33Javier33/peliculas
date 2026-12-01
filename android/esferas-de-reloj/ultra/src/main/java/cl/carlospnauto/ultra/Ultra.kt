@@ -20,7 +20,7 @@ enum class U { FACE, QUICK, FLASH, APPS, NOTIF, CFG, DISPLAY, NET, SOUND, HEALTH
 
 /** Módulos de abajo de la esfera (cambian con la rueda o el bisel) */
 val MODULES = listOf("pulso" to "Pulso", "clima" to "Clima", "musica" to "Música", "brujula" to "Brújula")
-val FACE_NAMES = linkedMapOf("modular" to "Táctica modular", "chrono" to "Analógica", "cyber" to "Cyber HUD", "retro" to "Retro LCD")
+val FACE_NAMES = linkedMapOf("modular" to "Táctica modular", "chrono" to "Analógica", "cyber" to "Cyber HUD", "retro" to "Retro LCD", Wall.FACE to "Del reloj")
 val LEFT_ACTIONS = listOf("fstn" to "Pantalla FSTN", "modulo" to "Cambiar módulo", "linterna" to "Linterna", "pulso" to "Medir pulso")
 
 class Notif(val key: String, val app: String, val title: String, val text: String, val time: Long, val intent: android.app.PendingIntent?)

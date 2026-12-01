@@ -154,7 +154,8 @@ fun OsRoot(os: Os) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                // Con «Esfera del reloj» la esfera instalada se ve detrás (transparente)
+                .background(if (os.face == Wall.FACE && (os.view == V.FACE || os.ambient)) Color.Transparent else Color.Black)
                 .onRotaryScrollEvent { os.rotate(it.verticalScrollPixels); true }
                 .focusRequester(focus)
                 .focusable()
@@ -273,6 +274,8 @@ private fun ToastPill(os: Os, d: Dp) {
 // ===== Pantalla siempre activa (o la prueba desde Pantalla y brillo) =====
 @Composable
 fun Aod(os: Os, now: LocalDateTime, d: Dp, preview: Boolean) {
+    // Esfera instalada: su propio bajo consumo se ve detrás
+    if (os.face == Wall.FACE && !preview) { Box(Modifier.fillMaxSize()); return }
     val pulse = rememberInfiniteTransition(label = "aod")
     val a by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "toca")
     Box(

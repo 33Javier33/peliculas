@@ -34,6 +34,7 @@ val FACES = linkedMapOf(
     "skeleton" to "Esqueleto tourbillon",
     "bauhaus" to "Bauhaus minimalista",
     "tactical" to "Táctico ana-digi",
+    Wall.FACE to "Esfera del reloj",
 )
 
 class Weather(val temp: Int, val code: Int, val wind: Int, val humidity: Int, val place: String, val max: Int, val min: Int)

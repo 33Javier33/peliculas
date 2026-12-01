@@ -182,6 +182,24 @@ fun CfgDisplay(u: Ultra) {
         item {
             Choices(u, "Estilo de carátula", S200, FACE_NAMES.map { it.key to it.value }, u.face, Cyan500, S950, 2) { u.changeFace(it) }
         }
+        item { Text("ESFERAS INSTALADAS", color = S500, fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp)) }
+        val current = Wall.current(u.context)
+        Wall.installed(u.context).forEach { f ->
+            item {
+                val active = u.face == Wall.FACE && current?.packageName == f.pkg && current.className == f.cls
+                Card(border = if (active) Cyan500 else S800, onClick = {
+                    u.changeFace(Wall.FACE)
+                    if (!Wall.set(u.context, f)) u.toast("Elígela en la app del teléfono", Amber400)
+                    u.home()
+                }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(f.label, color = Color.White, fontSize = (12.5f * u.k).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (f.ours) Text("TIENDA", color = Amber400, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        if (active) Text(" ✓", color = Cyan400, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         item {
             Choices(u, "Suspensión automática", S200, listOf("15" to "15s", "30" to "30s", "60" to "60s"), u.timeout.toString(), Cyan500, S950, 3) { u.changeTimeout(it.toInt()) }
         }

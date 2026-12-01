@@ -543,6 +543,24 @@ fun CfgDisplay(u: Hybrid) {
                 }
             }
         }
+        item { Text("ESFERAS INSTALADAS", color = Z500, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 4.dp)) }
+        val current = Wall.current(u.context)
+        Wall.installed(u.context).forEach { f ->
+            item {
+                val active = u.face == Wall.FACE && current?.packageName == f.pkg && current.className == f.cls
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(if (active) Accent else Card1).clickable {
+                        u.changeFace(Wall.FACE)
+                        if (!Wall.set(u.context, f)) u.toast("Elígela en la app del teléfono")
+                        u.home()
+                    }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(f.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                    if (f.ours) Text("TIENDA", color = Amber400, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         item { SwitchRow("Brillo automático", "Según la luz del lugar", u.autoBrightness) { u.changeAutoBrightness(!u.autoBrightness) } }
         item { Stepper("Brillo", "${u.brightness}%", u.brightness / 100f, { u.changeBrightness(u.brightness - 5) }, { u.changeBrightness(u.brightness + 5) }) }
         item { Segmented("Pantalla apagada tras", listOf("15" to "15s", "30" to "30s", "60" to "60s"), u.timeout.toString()) { u.changeTimeout(it.toInt()) } }

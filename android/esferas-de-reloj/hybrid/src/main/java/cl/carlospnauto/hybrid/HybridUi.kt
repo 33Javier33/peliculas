@@ -146,7 +146,7 @@ fun HybridRoot(u: Hybrid) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(if (u.face == Wall.FACE && (u.view == H.FACE || u.ambient)) Color.Transparent else Color.Black)
                 .onRotaryScrollEvent { u.rotate(it.verticalScrollPixels); true }
                 .focusRequester(focus)
                 .focusable()
@@ -161,7 +161,7 @@ fun HybridRoot(u: Hybrid) {
         ) {
             val d = maxWidth
             if (u.ambient) {
-                if (u.aod && !u.powerSave) {
+                if (u.face != Wall.FACE && u.aod && !u.powerSave) {
                     if (u.aodFull) Box(Modifier.fillMaxSize()) {
                         HybridFace(u, now.withSecond(0), 0f, d, AOD_FULL)
                         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))

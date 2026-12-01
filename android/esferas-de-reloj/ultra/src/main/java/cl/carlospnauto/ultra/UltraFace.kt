@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Umbrella
 import androidx.compose.material.icons.filled.WbCloudy
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ private val MODULE_ICONS = listOf(Icons.Filled.MonitorHeart, Icons.Filled.WbClou
 /** Esfera: barra de estado, la hora (3 estilos) y abajo el módulo que cambia con la rueda */
 @Composable
 fun UltraFace(u: Ultra, now: LocalDateTime, d: Dp, ambient: Boolean = false) {
+    if (u.face == Wall.FACE) { InstalledFace(); return }
     val analog = u.face == "chrono"
     Box(Modifier.fillMaxSize().background(if (analog) S950 else Color.Black)) {
     // Analógica: esfera completa con las marcas en el borde (como un reloj de verdad)
@@ -565,4 +567,11 @@ private fun DockIcon(icon: ImageVector, d: Dp, onClick: () -> Unit) {
         Modifier.size(d * 0.085f).clip(CircleShape).background(S900).border(1.dp, S800, CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, tint = S300, modifier = Modifier.size(d * 0.045f)) }
+}
+
+/** La esfera puesta en el reloj, detrás del sistema: los toques se le pasan a ella */
+@Composable
+fun InstalledFace() {
+    val view = LocalView.current
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { Wall.tap(view, it.x, it.y) }) })
 }

@@ -170,7 +170,7 @@ fun UltraRoot(u: Ultra) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(if (u.face == Wall.FACE && (u.view == U.FACE || u.ambient)) Color.Transparent else Color.Black)
                 .onRotaryScrollEvent { u.rotate(it.verticalScrollPixels); true }
                 .focusRequester(focus)
                 .focusable()
@@ -250,6 +250,7 @@ fun UltraRoot(u: Ultra) {
 private fun Ambient(u: Ultra, now: LocalDateTime, d: Dp) {
     val t = now.withSecond(0)
     when {
+        u.face == Wall.FACE -> Box(Modifier.fillMaxSize())
         !u.aod || u.powerSave -> Box(Modifier.fillMaxSize().background(Color.Black))
         u.aodStyle == "fstn" -> Fstn(u, t, d, ambient = true)
         u.aodStyle == "completa" -> Box(Modifier.fillMaxSize()) {

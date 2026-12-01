@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +79,7 @@ private val LcdInk = Color(0xFF142111)
  */
 @Composable
 fun HybridFace(u: Hybrid, now: LocalDateTime, secF: Float, d: Dp, aod: Int = AOD_NONE) {
+    if (u.face == Wall.FACE) { InstalledFace(); return }
     val simple = aod == AOD_SIMPLE
     val live = aod == AOD_NONE
     val hhmm = "%02d:%02d".format(hourOf(u, now), now.minute)
@@ -494,4 +498,11 @@ private fun BoxScope.NotifDot(u: Hybrid, d: Dp) {
         Modifier.align(Alignment.CenterStart).padding(start = d * 0.025f).size(d * 0.07f).clip(CircleShape).clickable { u.flow(-1) },
         contentAlignment = Alignment.Center,
     ) { Box(Modifier.size(d * 0.03f).alpha(a).clip(CircleShape).background(Orange)) }
+}
+
+/** La esfera puesta en el reloj, detrás del sistema: los toques se le pasan a ella */
+@Composable
+fun InstalledFace() {
+    val view = LocalView.current
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { Wall.tap(view, it.x, it.y) }) })
 }
