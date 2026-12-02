@@ -1,4 +1,5 @@
 'use client'
+import { getVideoQuality, setVideoQuality, VIDEO_QUALITIES, QUALITY_EVENT, type VideoQuality } from '@/lib/video-quality'
 import { getAlwaysVideo, setAlwaysVideo } from '@/lib/always-video'
 import RepairAppButton from '@/components/RepairAppButton'
 import { getDownloadQuality, setDownloadQuality } from '@/lib/audio-quality'
@@ -154,6 +155,7 @@ export default function SettingsClient() {
           <button onClick={() => eq.setOpen(true)} className="w-full flex items-center gap-2 px-4 py-3 text-sm text-violet-300 font-semibold">
             Ajustar bandas y preajustes <ChevronRight className="w-4 h-4 ml-auto" />
           </button>
+          <VideoQualityRow />
           <AvSyncRow />
           <Row icon={<Sparkles className="w-4 h-4" />} title="Audio en alta calidad" desc="Al escuchar con internet: la mejor calidad disponible, también los originales de archive.org (FLAC, MP3 320). Gasta más datos">
             <Switch on={audioBoost} onChange={(v) => useMusicStore.getState().setAudioBoost(v)} label="Audio en alta calidad" />
@@ -381,6 +383,36 @@ function ThemePicker() {
 }
 
 /** Sincronía de los videos: cuánto se atrasa la imagen para ir pareja con lo que se escucha */
+function VideoQualityRow() {
+  const [q, setQ] = useState<VideoQuality>('auto')
+  useEffect(() => {
+    setQ(getVideoQuality())
+    const on = (e: Event) => setQ((e as CustomEvent<VideoQuality>).detail)
+    window.addEventListener(QUALITY_EVENT, on)
+    return () => window.removeEventListener(QUALITY_EVENT, on)
+  }, [])
+  return (
+    <Row
+      icon={<MonitorPlay className="w-4 h-4" />}
+      title="Calidad de los videos"
+      desc={VIDEO_QUALITIES.find((x) => x.id === q)?.desc ?? ''}
+    >
+      <select
+        value={q}
+        onChange={(e) => setVideoQuality(e.target.value as VideoQuality)}
+        aria-label="Calidad de los videos"
+        className="shrink-0 h-9 rounded-full bg-surface-2 border border-white/10 px-3 text-sm text-white"
+      >
+        {VIDEO_QUALITIES.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.label}
+          </option>
+        ))}
+      </select>
+    </Row>
+  )
+}
+
 function AvSyncRow() {
   const [off, setOff] = useState(0)
   useEffect(() => {

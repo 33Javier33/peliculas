@@ -199,7 +199,7 @@ object AudioServer {
             return try {
                 // ?h=480: la imagen para mostrar en el teléfono (más liviana que la de la TV)
                 val h = session.parameters["h"]?.firstOrNull()?.toIntOrNull()
-                val part = if (cm.groupValues[1] == "v" && h != null) "m${h.coerceIn(144, 1080)}" else cm.groupValues[1]
+                val part = if (cm.groupValues[1] == "v" && h != null) "m${h.coerceIn(144, 4320)}" else cm.groupValues[1]
                 stream(cm.groupValues[2], session.headers["range"], retry = true, castPart = part)
             } catch (e: Exception) {
                 Log.w(TAG, "Sin parte ${cm.groupValues[1]} para ${cm.groupValues[2]}: ${e.message}")
@@ -369,16 +369,24 @@ object AudioServer {
             pcache[key]?.let { if (!fresh || System.currentTimeMillis() - it.at < 20_000) if (System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000) return it }
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
             fun height(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.height.takeIf { it > 0 } ?: (v.resolution.filter { it.isDigit() }.take(4).toIntOrNull() ?: 0)
+            // H.264 llega hasta 1080p. Sobre eso (calidad «Máxima»: 1440p, 4K) YouTube solo entrega
+            // VP9 (WebM) o AV1: se aceptan solo si se pidió más de 1080p
+            fun isAvc(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.format == MediaFormat.MPEG_4 && (v.codec ?: "").startsWith("avc1")
+            fun isHigh(v: org.schabi.newpipe.extractor.stream.VideoStream) =
+                (v.format == MediaFormat.WEBM && (v.codec ?: "").startsWith("vp9")) || (v.format == MediaFormat.MPEG_4 && (v.codec ?: "").startsWith("av01"))
             val vids = info.videoOnlyStreams.filter {
-                it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.format == MediaFormat.MPEG_4 && (it.codec ?: "").startsWith("avc1")
+                it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && (isAvc(it) || (maxH > 1080 && isHigh(it)))
             }
-            val v = vids.filter { height(it) in 1..maxH }.maxByOrNull { height(it) * 1000 - it.fps }
+            // La más alta que no pase de lo pedido; a igual alto, H.264 (más liviana de mostrar) y luego VP9
+            fun score(v: org.schabi.newpipe.extractor.stream.VideoStream) =
+                height(v) * 10000L + (if (isAvc(v)) 600 else if (v.format == MediaFormat.WEBM) 300 else 0) + v.fps
+            val v = vids.filter { height(it) in 1..maxH }.maxByOrNull { score(it) }
                 ?: vids.minByOrNull { height(it) }
                 ?: throw IllegalStateException("YouTube no entregó imagen")
             val loc: Localization? = null
             val ua = if (YoutubeParsingHelper.isVisionOsStreamingUrl(v.content)) YoutubeParsingHelper.getVisionOsUserAgent(loc) else OkDownloader.USER_AGENT
             Log.i(TAG, "Imagen $id: itag ${v.itag} ${height(v)}p ${v.codec}")
-            val r = Resolved(v.content, "video/mp4", ua, System.currentTimeMillis())
+            val r = Resolved(v.content, if (v.format == MediaFormat.WEBM) "video/webm" else "video/mp4", ua, System.currentTimeMillis())
             pcache[key] = r
             if (pcache.size > 40) pcache.entries.minByOrNull { it.value.at }?.let { pcache.remove(it.key) }
             return r

@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Maximize2, PictureInPicture2, X } from 'lucide-react'
+import { Loader2, Maximize2, PictureInPicture2, X, Settings2, Check } from 'lucide-react'
+import { getVideoQuality, setVideoQuality, phoneVideoHeight, qualityLabel, VIDEO_QUALITIES, QUALITY_EVENT, type VideoQuality } from '@/lib/video-quality'
 import { getNative } from '@/lib/native'
 import { videoLag, AV_EVENT } from '@/lib/av-sync'
 
@@ -14,11 +15,11 @@ import { videoLag, AV_EVENT } from '@/lib/av-sync'
  * La imagen la entrega el propio teléfono (app de Android: /cv/ID, el mismo video que va a la TV).
  * Si no carga, `onFail` vuelve al video de YouTube de siempre.
  */
-export function syncedVideoUrl(id: string): string | null {
+export function syncedVideoUrl(id: string, quality?: VideoQuality): string | null {
   try {
     const base = getNative()?.audioBase?.()
-    // ?h=480: imagen liviana (las APK anteriores no lo conocen y dan la de la TV, igual funciona)
-    return base ? `${base}/cv/${id}?h=480` : null
+    // ?h=…: alto máximo según la calidad elegida (las APK anteriores llegan hasta 1080p)
+    return base ? `${base}/cv/${id}?h=${phoneVideoHeight(quality ?? getVideoQuality())}` : null
   } catch {
     return null
   }
@@ -58,7 +59,15 @@ export default function SyncedVideo({
   }
   const failRef = useRef(onFail)
   failRef.current = onFail
-  const src = syncedVideoUrl(videoId)
+  // Calidad: la elegida aquí o en Configuración (todas las imágenes la siguen)
+  const [quality, setQuality] = useState<VideoQuality>(() => getVideoQuality())
+  const [qOpen, setQOpen] = useState(false)
+  useEffect(() => {
+    const on = (e: Event) => setQuality((e as CustomEvent<VideoQuality>).detail)
+    window.addEventListener(QUALITY_EVENT, on)
+    return () => window.removeEventListener(QUALITY_EVENT, on)
+  }, [])
+  const src = syncedVideoUrl(videoId, quality)
 
   useEffect(() => {
     setReady(false)
@@ -70,10 +79,10 @@ export default function SyncedVideo({
       failed = true
       failRef.current()
     }
-    // Si en 12 s no muestra imagen, se usa el video de YouTube
+    // Si no muestra imagen a tiempo, se usa el video de YouTube (las calidades altas tienen más margen)
     const giveUp = setTimeout(() => {
       if (v.readyState < 2) fail()
-    }, 12000)
+    }, /h=(\d+)/.test(src) && Number(src.match(/h=(\d+)/)![1]) > 720 ? 20000 : 12000)
     v.addEventListener('error', fail)
     const onData = () => setReady(true)
     v.addEventListener('loadeddata', onData)
@@ -146,6 +155,15 @@ export default function SyncedVideo({
       )}
       <video ref={ref} src={src} muted playsInline preload="auto" className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`} aria-label="Video de la canción" />
       <div className={`absolute top-2 right-2 z-10 flex items-center gap-1.5 ${bare ? 'hidden' : ''}`}>
+        <button
+          onClick={() => setQOpen((o) => !o)}
+          className="h-10 px-3 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-bold inline-flex items-center gap-1.5"
+          aria-label={`Calidad del video: ${qualityLabel(quality)}`}
+          aria-expanded={qOpen}
+        >
+          <Settings2 className="w-4 h-4" />
+          {quality === 'auto' ? 'Auto' : qualityLabel(quality)}
+        </button>
         {onFloat && (
           <button onClick={onFloat} className="w-10 h-10 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center" aria-label="Ventana flotante" title="Ventana flotante (sigue mientras usas la app)">
             <PictureInPicture2 className="w-5 h-5" />
@@ -162,6 +180,28 @@ export default function SyncedVideo({
           </button>
         )}
       </div>
+      {qOpen && (
+        <div className="absolute top-14 right-2 z-20 w-56 rounded-2xl bg-black/85 backdrop-blur-md border border-white/10 p-1.5 shadow-xl" role="menu" aria-label="Calidad del video">
+          {VIDEO_QUALITIES.map((q) => (
+            <button
+              key={q.id}
+              role="menuitemradio"
+              aria-checked={q.id === quality}
+              onClick={() => {
+                setQOpen(false)
+                if (q.id !== quality) setVideoQuality(q.id)
+              }}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left ${q.id === quality ? 'bg-white/15' : 'hover:bg-white/10'}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-white text-sm font-semibold">{q.label}</span>
+                <span className="block text-white/60 text-[11px] leading-tight">{q.desc}</span>
+              </span>
+              {q.id === quality && <Check className="w-4 h-4 text-white shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

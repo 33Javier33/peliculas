@@ -1,5 +1,6 @@
 'use client'
 
+import { setVideoQuality, type VideoQuality } from '@/lib/video-quality'
 import { gateBlocks } from '@/lib/account-gate'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import { openFloat, closeFloat, floatingId } from '@/lib/float-window'
@@ -457,9 +458,8 @@ function YoutubePlayerInner({
   const chooseQuality = (q: string) => {
     setQualityOpen(false)
     if (q === quality) return
-    try {
-      localStorage.setItem('cpn-video-quality', q)
-    } catch {}
+    // (la misma elección vale para los videos de las apps y Configuración)
+    setVideoQuality(q as VideoQuality)
     setStartAt(Math.floor(timeRef.current))
     setQuality(q)
   }
