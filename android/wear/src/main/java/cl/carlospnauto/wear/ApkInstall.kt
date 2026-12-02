@@ -255,12 +255,16 @@ class InstallActivity : Activity() {
             return
         }
         thread {
+            val pi = packageManager.packageInstaller
+            var id = -1
             try {
-                val pi = packageManager.packageInstaller
+                // Instalaciones anteriores que quedaron a medias (se canceló la confirmación, falló la copia…):
+                // Android admite pocas por app y después responde «Too many active sessions». Se descartan.
+                for (old in pi.mySessions) runCatching { pi.abandonSession(old.sessionId) }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 // Actualizaciones (de esta app o de lo que ella instaló): sin pedir confirmar si Android lo permite
                 if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-                val id = pi.createSession(params)
+                id = pi.createSession(params)
                 pi.openSession(id).use { session ->
                     session.openWrite("apk", 0, f.length()).use { out ->
                         f.inputStream().use { it.copyTo(out, 64 * 1024) }
@@ -271,6 +275,7 @@ class InstallActivity : Activity() {
                     session.commit(PendingIntent.getActivity(this, id, result, flags).intentSender)
                 }
             } catch (e: Exception) {
+                if (id >= 0) runCatching { pi.abandonSession(id) }
                 runOnUiThread { fail(e.message ?: "No se pudo instalar") }
             }
         }

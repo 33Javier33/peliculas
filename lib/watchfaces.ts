@@ -15,6 +15,33 @@ export interface WatchFace {
 
 export const WATCH_FACES: WatchFace[] = [
   {
+    id: 'hybrid',
+    name: 'Pulso Hybrid',
+    file: 'Esfera-Hybrid.apk',
+    description:
+      'Tercer sistema para el reloj, con 6 esferas analógicas y hora digital (cronógrafo clásico, aviador GMT, buceo 300M, esqueleto con engranajes, Bauhaus y táctico con doble LCD). Cajón de apps que abre las del reloj (salud, ejercicio, teléfono, mensajes, alarma, temporizador, Play Store), panel rápido de dos páginas, notificaciones reales, mosaicos de salud, pulso, clima y música, y todos los ajustes del reloj.',
+    features: ['Pantalla de inicio', '6 esferas', 'Analógica + digital', 'Cajón de apps', 'Notificaciones', 'Mosaicos', 'Panel rápido', 'Cronómetro', 'Brújula', 'Linterna', 'Ajustes del reloj', 'PulsoMusic', 'PulsoMedia'],
+    added: '2026-12-01',
+  },
+  {
+    id: 'ultra',
+    name: 'Pulso Ultra',
+    file: 'Esfera-Ultra.apk',
+    description:
+      'Segundo sistema para el reloj, táctico: la hora en 4 estilos (táctica modular, analógica de borde a borde, cyber HUD o retro LCD como la Electro) y abajo un módulo que cambia al girar la rueda o el bisel: pulso en vivo con su onda, clima con temporizador de sesión, música con ecualizador y botones, y brújula con altitud. Panel rápido, linterna, pantalla FSTN verde de bajo consumo, botón lateral programable y configuración completa.',
+    features: ['Pantalla de inicio', 'Rueda y bisel', '4 esferas', 'Retro LCD', '4 módulos', 'Pulso en vivo', 'Clima', 'Temporizador', 'Música', 'Brújula', 'Altitud', 'Pantalla FSTN', 'Linterna', 'PulsoMusic', 'PulsoMedia'],
+    added: '2026-12-01',
+  },
+  {
+    id: 'sistema',
+    name: 'Pulso OS',
+    file: 'Esfera-Sistema.apk',
+    description:
+      'Una pantalla de inicio nueva para el reloj: esfera propia (deportiva, analógica o minimalista), menú de apps con PulsoMusic y PulsoMedia, centro de control, configuración completa (pantalla y brillo, conectividad, sonido y vibración, salud, batería y sistema), ritmo cardíaco, actividad del día y pantalla siempre activa.',
+    features: ['Pantalla de inicio', '3 esferas', 'Centro de control', 'Configuración', 'Todas las apps', 'Ritmo cardíaco', 'Pasos y meta', 'Aviso de sedentarismo', 'Siempre activa', 'PulsoMusic', 'PulsoMedia'],
+    added: '2026-12-01',
+  },
+  {
     id: 'reflejo',
     name: 'Reflejo',
     file: 'Esfera-Reflejo.apk',
@@ -239,6 +266,45 @@ const COMMON = [
 ]
 
 export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
+  hybrid: {
+    gallery: 4,
+    long: 'Pulso Hybrid es un tercer sistema para el reloj, pensado para relojes con bisel o rueda como los TicWatch. Trae 6 esferas analógicas con hora digital: Cronógrafo clásico (subesferas de pulso y pasos y ventana digital), Aviador GMT (aguja 24 h naranja y hora UTC), Buceo 300M (olas azules y doble ventana con clima y batería), Esqueleto tourbillon (engranajes que giran y números romanos), Bauhaus minimalista (esfera clara y segundero rojo) y Táctico ana-digi (dos pantallas LCD y manecillas caladas). Mantén presionada la esfera para cambiarla. Desliza hacia arriba para el cajón de apps (cuadrícula o lista), que abre las apps del propio reloj: salud, ejercicio, teléfono, mensajes, alarma, temporizador, buscar teléfono y Play Store, además de PulsoMusic y PulsoMedia. Hacia abajo está el panel rápido de dos páginas; a la izquierda, las notificaciones reales (tócalas para abrirlas o bórralas todas), y a la derecha los mosaicos de salud, pulso, clima y música. El bisel o la rueda pasa entre esfera, notificaciones y mosaicos, y desplaza los menús. En Ajustes están los del sistema Pulso Hybrid y accesos directos a todos los menús del reloj: pantalla, sonido, conectividad, aplicaciones, ubicación, seguridad, accesibilidad, fecha y hora, idioma e información.',
+    customize: [
+      'Esfera: cronógrafo clásico, aviador GMT, buceo 300M, esqueleto tourbillon, Bauhaus minimalista o táctico ana-digi',
+      'Segundero suave (barrido) o por segundos',
+      'Siempre activa: la esfera simple (manecillas huecas sin segundero) o la esfera completa atenuada',
+      'Brillo automático o a mano y pantalla apagada tras 15, 30 o 60 segundos',
+      'Modo de sonido (sonido, vibrar o silencio), volumen, No molestar y sonidos al tocar',
+      'Pulso continuo y meta diaria de pasos (6.000, 10.000 o 12.000)',
+      'Cajón de apps en cuadrícula o en lista',
+    ],
+  },
+  ultra: {
+    gallery: 4,
+    long: 'Pulso Ultra es un segundo sistema para el reloj, pensado para relojes con rueda o bisel. Arriba la fecha, el GPS o el modo avión y la batería; al medio la hora en táctica modular (números grandes con segundos), analógica con sus marcas en el borde y manecillas de lado a lado, cyber HUD o retro LCD (pantalla de cristal líquido con segmentos y sus «8» apagados, día, fecha, pulso y batería). Abajo, cuatro módulos que cambias girando la rueda o el bisel, deslizando a los lados o tocando sus pestañas: Pulso (ritmo en vivo con su onda al ritmo del corazón, calorías, pasos y meta), Clima (temperatura, estado y humedad del lugar, y un temporizador de sesión: toca para iniciar o pausar, mantén para reiniciar), Música (lo que suena en PulsoMusic o PulsoMedia con ecualizador, pausa y siguiente) y Brújula (rumbo real con la rosa que apunta al norte y la altitud del barómetro). Abajo, el panel rápido, Ajustes y el cambio de esfera. Desliza hacia abajo para el control rápido y hacia arriba para las apps. En los menús la rueda desplaza la lista. El botón lateral libre hace lo que elijas: pantalla FSTN, cambiar módulo, linterna o medir el pulso.',
+    customize: [
+      'Esfera: táctica modular, analógica, cyber HUD o retro LCD',
+      'Bajo consumo: la esfera simple (la analógica sigue analógica, sin segundero), la esfera completa atenuada (segundos en 00) o la pantalla FSTN verde',
+      'Brillo automático o a mano, suspensión en 15, 30 o 60 segundos y letra normal o grande',
+      'Volumen, vibración (apagada, suave o fuerte), No molestar y sonidos al tocar',
+      'Botón lateral: pantalla FSTN, cambiar módulo, linterna o medir pulso',
+      'Pulso continuo, alerta sobre 120 BPM, meta de pasos y minutos de la sesión',
+      'Estado de la batería (temperatura, voltaje y salud) y diagnóstico de sensores',
+    ],
+  },
+  sistema: {
+    gallery: 4,
+    long: 'Pulso OS cambia la pantalla de inicio del reloj. En la esfera: la fecha, la batería, la hora grande con segundos, los pasos con su meta y el ritmo cardíaco en vivo; desliza hacia abajo para el centro de control y hacia arriba para las apps. El menú abre PulsoMusic, PulsoMedia y todas las apps del reloj. El centro de control tiene Wi-Fi, Bluetooth, No molestar, modo avión, ahorro de energía y el brillo. La configuración trae pantalla y brillo (automático o a mano, suspensión y pantalla siempre activa), conectividad, sonido y vibración (volumen, No molestar, intensidad de vibración), esferas, salud (pulso continuo, aviso de sedentarismo y meta de pasos), batería y sistema (modelo, versión, almacenamiento, reiniciar y restaurar). Se abre como app o se elige como inicio del reloj: entonces el botón de la corona abre el menú y vuelve a la esfera. Android no deja que otra app cambie Wi-Fi, Bluetooth, modo avión, NFC ni ahorro de energía: Pulso OS muestra su estado y abre su ajuste con un toque.',
+    customize: [
+      'Esfera: digital deportiva, analógica clásica o minimalista OLED',
+      'Brillo automático o a mano (con ahorro de energía queda en 45 % como máximo)',
+      'Suspensión de pantalla en 15, 30 o 60 segundos y pantalla siempre activa: cada esfera con su versión simple (la analógica sin segundero) o completa (segundos en 00)',
+      'Rueda o bisel: desplaza los menús; en la esfera abre las apps o el centro de control',
+      'Volumen, No molestar, intensidad de vibración y sonidos al tocar',
+      'Pulso continuo o manual, aviso de sedentarismo cada hora y meta diaria de pasos',
+      'Restaurar ajustes deja todo como recién instalado',
+    ],
+  },
   explorer: {
     gallery: 3,
     long: 'Una esfera analógica de aventura sobre un mapa topográfico. El bisel es una brújula: tócalo y gira para que la N apunte al norte. Muestra la altitud con el barómetro del reloj, la fecha y un círculo con el dato que elijas (por ejemplo el clima).',

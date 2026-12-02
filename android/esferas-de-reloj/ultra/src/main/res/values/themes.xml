@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pantalla de inicio: sin deslizar para cerrar (se vuelve atrás deslizando dentro de la app) -->
+    <style name="Ultra" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowSwipeToDismiss">false</item>
+        <!-- Detrás queda la esfera puesta en el reloj (se ve solo si se elige «Esfera del reloj») -->
+        <item name="android:windowShowWallpaper">true</item>
+    </style>
+</resources>
