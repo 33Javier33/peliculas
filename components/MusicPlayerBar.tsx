@@ -2813,6 +2813,12 @@ export default function MusicPlayerBar() {
   const [canCast, setCanCast] = useState(false)
   useEffect(() => setCanCast(nativeCastAvailable() || canOpenMirroring()), [])
   const [tvPicker, setTvPicker] = useState(false)
+  // Botón «Transmitir» de la pantalla completa del video (SyncedVideo): abre la lista de TVs
+  useEffect(() => {
+    const on = () => canCast && !gateBlocks('transmitir a la TV') && setTvPicker(true)
+    window.addEventListener('cpn-open-cast', on)
+    return () => window.removeEventListener('cpn-open-cast', on)
+  }, [canCast])
   const watchingVideoRef = useRef<() => boolean>(() => false)
   watchingVideoRef.current = () => !!inlineRef.current || (asVideo && !useAudio)
   const [tvNotice, setTvNotice] = useState<string | null>(null)

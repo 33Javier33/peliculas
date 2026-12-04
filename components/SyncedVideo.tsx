@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Maximize2, PictureInPicture2, X, Settings2, Check } from 'lucide-react'
+import { Loader2, Maximize2, Minimize2, PictureInPicture2, X, Settings2, Check, Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, ThumbsUp, Cast } from 'lucide-react'
+import { useMusicStore } from '@/store/musicStore'
 import { getVideoQuality, setVideoQuality, phoneVideoHeight, qualityLabel, VIDEO_QUALITIES, QUALITY_EVENT, type VideoQuality } from '@/lib/video-quality'
 import { getNative } from '@/lib/native'
 import { videoLag, AV_EVENT } from '@/lib/av-sync'
@@ -59,6 +60,14 @@ export default function SyncedVideo({
   }
   const failRef = useRef(onFail)
   failRef.current = onFail
+  // Pantalla completa: controles propios (barra de tiempo, play, siguiente, me gusta, TV…) que
+  // aparecen al tocar y se esconden solos a los 3,5 s
+  const [isFs, setIsFs] = useState(false)
+  useEffect(() => {
+    const on = () => setIsFs(!!boxRef.current && document.fullscreenElement === boxRef.current)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
   // Calidad: la elegida aquí o en Configuración (todas las imágenes la siguen)
   const [quality, setQuality] = useState<VideoQuality>(() => getVideoQuality())
   const [qOpen, setQOpen] = useState(false)
@@ -154,7 +163,7 @@ export default function SyncedVideo({
         </span>
       )}
       <video ref={ref} src={src} muted playsInline preload="auto" className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`} aria-label="Video de la canción" />
-      <div className={`absolute top-2 right-2 z-10 flex items-center gap-1.5 ${bare ? 'hidden' : ''}`}>
+      <div className={`absolute top-2 right-2 z-20 flex items-center gap-1.5 ${bare ? 'hidden' : ''}`}>
         <button
           onClick={() => setQOpen((o) => !o)}
           className="h-10 px-3 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-bold inline-flex items-center gap-1.5"
@@ -180,6 +189,7 @@ export default function SyncedVideo({
           </button>
         )}
       </div>
+      {isFs && <FullscreenControls onExit={() => document.exitFullscreen().catch(() => {})} />}
       {qOpen && (
         <div className="absolute top-14 right-2 z-20 w-56 rounded-2xl bg-black/85 backdrop-blur-md border border-white/10 p-1.5 shadow-xl" role="menu" aria-label="Calidad del video">
           {VIDEO_QUALITIES.map((q) => (
@@ -201,6 +211,149 @@ export default function SyncedVideo({
             </button>
           ))}
         </div>
+      )}
+    </div>
+  )
+}
+
+type Win = { __cpnTime?: () => { t: number; d: number; paused: boolean }; __cpnSeek?: (s: number) => void }
+const fmtT = (s: number) => {
+  if (!isFinite(s) || s < 0) s = 0
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = Math.floor(s % 60)
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${m}:${String(ss).padStart(2, '0')}`
+}
+
+/** Controles del video a pantalla completa (lo mismo que el reproductor) */
+function FullscreenControls({ onExit }: { onExit: () => void }) {
+  const [shown, setShown] = useState(true)
+  const [time, setTime] = useState({ t: 0, d: 0 })
+  const [drag, setDrag] = useState<number | null>(null)
+  const hideRef = useRef<ReturnType<typeof setTimeout>>()
+  const video = useMusicStore((s) => s.queue[s.currentIndex])
+  const isPlaying = useMusicStore((s) => s.isPlaying)
+  const liked = useMusicStore((s) => !!video && s.saved.some((t) => t.id === video.id))
+  const poke = () => {
+    setShown(true)
+    clearTimeout(hideRef.current)
+    hideRef.current = setTimeout(() => setShown(false), 3500)
+  }
+  useEffect(() => {
+    poke()
+    return () => clearTimeout(hideRef.current)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const read = () => {
+      const r = (window as unknown as Win).__cpnTime?.()
+      if (r) setTime({ t: r.t, d: r.d })
+    }
+    read()
+    const iv = setInterval(read, 500)
+    return () => clearInterval(iv)
+  }, [])
+  const seek = (sec: number) => {
+    ;(window as unknown as Win).__cpnSeek?.(Math.max(0, Math.min(time.d || sec, sec)))
+    setTime((x) => ({ ...x, t: sec }))
+    poke()
+  }
+  const act = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation()
+    fn()
+    poke()
+  }
+  const st = () => useMusicStore.getState()
+  const title = video ? video.title.replace(/^[^-–]+[-–]\s*/, '') || video.title : ''
+  const t = drag ?? time.t
+  const btn = 'w-12 h-12 rounded-full flex items-center justify-center text-white active:bg-white/15'
+  return (
+    <div
+      className={`absolute inset-0 z-[15] transition-opacity duration-200 ${shown ? 'opacity-100' : 'opacity-0'}`}
+      onClick={() => (shown ? setShown(false) : poke())}
+      onPointerMove={() => shown && poke()}
+    >
+      <div className={`absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/60 ${shown ? '' : 'pointer-events-none'}`} />
+      {shown && (
+        <>
+          {/* Arriba: título y salir */}
+          <div className="absolute top-0 inset-x-0 flex items-center gap-3 px-4 pt-3 pr-56" onClick={(e) => e.stopPropagation()}>
+            <button onClick={act(onExit)} className={btn} aria-label="Salir de pantalla completa">
+              <Minimize2 className="w-6 h-6" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-white font-bold truncate">{title}</p>
+              <p className="text-white/70 text-sm truncate">{video?.channelTitle}</p>
+            </div>
+          </div>
+          {/* Centro: anterior, −10 s, play/pausa, +10 s, siguiente */}
+          <div className="absolute inset-0 flex items-center justify-center gap-4 sm:gap-8 pointer-events-none">
+            <div className="flex items-center gap-4 sm:gap-8 pointer-events-auto">
+              <button onClick={act(() => st().playPrev())} className={btn} aria-label="Anterior">
+                <SkipBack className="w-7 h-7 fill-white" />
+              </button>
+              <button onClick={act(() => seek(time.t - 10))} className={btn} aria-label="Retroceder 10 segundos">
+                <RotateCcw className="w-7 h-7" />
+              </button>
+              <button onClick={act(() => st().togglePlay())} className="w-16 h-16 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-white" aria-label={isPlaying ? 'Pausar' : 'Reproducir'}>
+                {isPlaying ? <Pause className="w-8 h-8" fill="currentColor" /> : <Play className="w-8 h-8 ml-1" fill="currentColor" />}
+              </button>
+              <button onClick={act(() => seek(time.t + 10))} className={btn} aria-label="Adelantar 10 segundos">
+                <RotateCw className="w-7 h-7" />
+              </button>
+              <button onClick={act(() => st().playNext())} className={btn} aria-label="Siguiente">
+                <SkipForward className="w-7 h-7 fill-white" />
+              </button>
+            </div>
+          </div>
+          {/* Abajo: barra de tiempo, me gusta y TV */}
+          <div className="absolute bottom-0 inset-x-0 px-4 pb-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <span className="text-white text-xs font-mono tabular-nums">{fmtT(t)}</span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, time.d)}
+                step={0.5}
+                value={Math.min(t, time.d || t)}
+                onChange={(e) => {
+                  setDrag(parseFloat(e.target.value))
+                  poke()
+                }}
+                onPointerUp={(e) => {
+                  seek(parseFloat(e.currentTarget.value))
+                  setDrag(null)
+                }}
+                onTouchEnd={(e) => {
+                  seek(parseFloat(e.currentTarget.value))
+                  setDrag(null)
+                }}
+                onKeyUp={(e) => {
+                  seek(parseFloat(e.currentTarget.value))
+                  setDrag(null)
+                }}
+                className="flex-1 accent-[rgb(var(--acc-500))] h-1.5"
+                aria-label="Avance del video"
+              />
+              <span className="text-white/80 text-xs font-mono tabular-nums">{fmtT(time.d)}</span>
+              {video && (
+                <button onClick={act(() => st().toggleSaved(video))} className={btn} aria-label={liked ? 'Quitar de Me gusta' : 'Me gusta'} aria-pressed={liked}>
+                  <ThumbsUp className={`w-6 h-6 ${liked ? 'fill-white' : ''}`} />
+                </button>
+              )}
+              <button
+                onClick={act(() => {
+                  // (la lista de TVs se ve fuera de la pantalla completa)
+                  onExit()
+                  setTimeout(() => window.dispatchEvent(new Event('cpn-open-cast')), 300)
+                })}
+                className={btn}
+                aria-label="Transmitir a la TV"
+              >
+                <Cast className="w-6 h-6" />
+              </button>
+            </div>
+          </div>
+        </>
       )}
     </div>
   )
