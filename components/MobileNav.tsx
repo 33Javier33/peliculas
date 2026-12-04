@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home, TvMinimalPlay, Music2, Library, Radio, MonitorPlay, Clapperboard } from 'lucide-react'
+import { Home, TvMinimalPlay, Music2, Library, Radio, MonitorPlay, Clapperboard, Search } from 'lucide-react'
 import { useAppFlavor } from '@/lib/app-flavor'
 
 const items = [
@@ -18,6 +18,8 @@ const musicItems = [
   { href: '/music', label: 'Música', Icon: Music2, active: 'text-violet-400' },
   // Videos: la sección a pantalla completa (vertical); la búsqueda y los géneros están dentro
   { href: '/music/feed', label: 'Videos', Icon: MonitorPlay, active: 'text-violet-400' },
+  // PulsoTube: todo YouTube (buscar o pegar un enlace), con el reproductor de la app
+  { href: '/tube', label: 'PulsoTube', Icon: Search, active: 'text-violet-400' },
   { href: '/radio', label: 'Radios', Icon: Radio, active: 'text-violet-400' },
   { href: '/music/library', label: 'Biblioteca', Icon: Library, active: 'text-violet-400' },
 ]
@@ -43,7 +45,7 @@ export default function MobileNav() {
       className="sm:hidden fixed bottom-0 left-0 right-0 z-[85] h-14 bg-surface-1 border-t border-white/8 pb-[env(safe-area-inset-bottom)]"
       aria-label="Navegación principal"
     >
-      <ul className={`grid ${music ? 'grid-cols-4' : 'grid-cols-5'} h-full`}>
+      <ul className={`grid grid-cols-5 h-full`}>
         {list.map(({ href, label, Icon, active }) => {
           const on = isActive(pathname, href)
           return (

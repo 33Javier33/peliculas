@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { Search, MonitorPlay, Loader2, X } from 'lucide-react'
-import TubePlayer from '@/components/TubePlayer'
+import YoutubePlayer from '@/components/YoutubePlayer'
+import { playVideoSynced } from '@/lib/play-video-synced'
 import { cachedJson } from '@/lib/client-cache'
 import { readSession, writeSession } from '@/lib/session-cache'
 import { useTubeStore } from '@/store/tubeStore'
@@ -161,8 +162,12 @@ export default function PulsoTubeClient() {
   // Lista que se ve (para pasar al siguiente video)
   const list: V[] = pastedId ? [] : q.trim() ? [...local, ...(resultsShown ?? []).filter((r) => !local.some((l) => l.id === r.id))] : recsShown ?? []
 
-  const play = (v: V) => {
+  const play = (v: V, from?: V[]) => {
     addWatched({ id: v.id, title: v.title, channel: v.channel })
+    // App de Android: el reproductor de la app (video pegado al sonido, calidad, TV, letra,
+    // comentarios, sin cortes al bloquear) con la lista para seguir con el siguiente
+    const l = from && from.some((x) => x.id === v.id) ? from : [v, ...list.filter((x) => x.id !== v.id)]
+    if (playVideoSynced(l, Math.max(0, l.findIndex((x) => x.id === v.id)))) return
     setPlaying(v)
   }
 
@@ -212,23 +217,32 @@ export default function PulsoTubeClient() {
 
       {playing && (
         <div className="mt-6">
-          <TubePlayer key={playing.id} video={playing} startAt={startAt} upNext={list.filter((v) => v.id !== playing.id)} onPick={(v) => (setStartAt(0), play(v))} onClose={() => setPlaying(null)} />
+          <YoutubePlayer
+            key={playing.id}
+            videoId={playing.id}
+            title={playing.title}
+            channelTitle={playing.channel}
+            startTime={startAt}
+            list={list}
+            onPick={(v) => (setStartAt(0), play({ id: v.id, title: v.title, channel: v.channel ?? '' }))}
+            onClose={() => setPlaying(null)}
+          />
         </div>
       )}
 
       {q.trim() && !pastedId ? (
         <>
-          {local.length > 0 && <Grid title="Coincidencias" items={local} onPlay={play} />}
+          {local.length > 0 && <Grid title="Coincidencias" items={local} onPlay={(v) => play(v, local)} />}
           <div className="mt-6 flex items-center gap-2">
             <h2 className="text-white font-bold font-display">Resultados de YouTube</h2>
             {searching && <Loader2 className="w-4 h-4 animate-spin text-slate-400" />}
           </div>
-          {resultsShown && resultsShown.length > 0 ? <Grid items={resultsShown} onPlay={play} /> : !searching && resultsShown && <p className="mt-2 text-slate-500 text-sm">Sin resultados para «{q.trim()}».</p>}
+          {resultsShown && resultsShown.length > 0 ? <Grid items={resultsShown} onPlay={(v) => play(v, resultsShown)} /> : !searching && resultsShown && <p className="mt-2 text-slate-500 text-sm">Sin resultados para «{q.trim()}».</p>}
         </>
       ) : (
         <>
           {recs === null && <p className="mt-8 flex items-center gap-2 text-slate-400 text-sm"><Loader2 className="w-4 h-4 animate-spin" /> Preparando tus recomendaciones…</p>}
-          {recsShown && recsShown.length > 0 && <Grid title="Para ti" subtitle="Parecidos a lo que miraste y te gustó" items={recsShown} onPlay={play} />}
+          {recsShown && recsShown.length > 0 && <Grid title="Para ti" subtitle="Parecidos a lo que miraste y te gustó" items={recsShown} onPlay={(v) => play(v, recsShown)} />}
           {recsShown && recsShown.length === 0 && (
             <div className="mt-10 rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-400 text-sm">
               Mira videos o dales me gusta: aquí aparecerán recomendaciones de lo que te gusta.
