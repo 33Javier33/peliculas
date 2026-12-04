@@ -25,6 +25,7 @@ import AccountSync from '@/components/AccountSync'
 import MovieCloudSync from '@/components/MovieCloudSync'
 import AccountSheet from '@/components/AccountSheet'
 import AccountGate from '@/components/AccountGate'
+import LandscapeSidebar from '@/components/LandscapeSidebar'
 import OfflineBanner from '@/components/OfflineBanner'
 import OfflineManager from '@/components/OfflineManager'
 import MusicAppGuard from '@/components/MusicAppGuard'
@@ -185,6 +186,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </SafeBoundary>
         <SafeBoundary name="MovieCloudSync">
           <MovieCloudSync />
+        </SafeBoundary>
+        <SafeBoundary name="LandscapeSidebar">
+          <LandscapeSidebar />
         </SafeBoundary>
         <SafeBoundary name="AccountGate">
           <AccountGate />

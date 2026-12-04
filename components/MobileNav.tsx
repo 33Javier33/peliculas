@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { Home, TvMinimalPlay, Music2, Library, Radio, MonitorPlay, Clapperboard, Search } from 'lucide-react'
 import { useAppFlavor } from '@/lib/app-flavor'
 
-const items = [
+export const items = [
   { href: '/', label: 'Inicio', Icon: Home, active: 'text-violet-400' },
   { href: '/peliculas', label: 'Películas', Icon: Clapperboard, active: 'text-violet-400' },
   { href: '/tube', label: 'PulsoTube', Icon: MonitorPlay, active: 'text-violet-400' },
@@ -14,7 +14,7 @@ const items = [
 ]
 
 // PulsoMusic: solo música, videos musicales, radios y biblioteca
-const musicItems = [
+export const musicItems = [
   { href: '/music', label: 'Música', Icon: Music2, active: 'text-violet-400' },
   // Videos: la sección a pantalla completa (vertical); la búsqueda y los géneros están dentro
   { href: '/music/feed', label: 'Videos', Icon: MonitorPlay, active: 'text-violet-400' },
@@ -24,7 +24,7 @@ const musicItems = [
   { href: '/music/library', label: 'Biblioteca', Icon: Library, active: 'text-violet-400' },
 ]
 
-function isActive(pathname: string, href: string) {
+export function isActive(pathname: string, href: string) {
   if (href === '/') return pathname === '/' || pathname.startsWith('/movie') || pathname === '/search' || pathname === '/peliculas'
   if (href === '/music') return pathname === '/music' || pathname.startsWith('/play') || pathname.startsWith('/music/album') || pathname.startsWith('/music/artist')
   if (href === '/radio') return pathname.startsWith('/radio') || pathname.startsWith('/tv')

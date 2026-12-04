@@ -1,4 +1,5 @@
 'use client'
+import { useLandLayout, setLandLayout, type LandLayout } from '@/lib/land-layout'
 import { getVideoQuality, setVideoQuality, VIDEO_QUALITIES, QUALITY_EVENT, type VideoQuality } from '@/lib/video-quality'
 import { getAlwaysVideo, setAlwaysVideo } from '@/lib/always-video'
 import RepairAppButton from '@/components/RepairAppButton'
@@ -156,6 +157,7 @@ export default function SettingsClient() {
             Ajustar bandas y preajustes <ChevronRight className="w-4 h-4 ml-auto" />
           </button>
           <VideoQualityRow />
+          <LandLayoutRow />
           <AvSyncRow />
           <Row icon={<Sparkles className="w-4 h-4" />} title="Audio en alta calidad" desc="Al escuchar con internet: la mejor calidad disponible, también los originales de archive.org (FLAC, MP3 320). Gasta más datos">
             <Switch on={audioBoost} onChange={(v) => useMusicStore.getState().setAudioBoost(v)} label="Audio en alta calidad" />
@@ -383,6 +385,27 @@ function ThemePicker() {
 }
 
 /** Sincronía de los videos: cuánto se atrasa la imagen para ir pareja con lo que se escucha */
+function LandLayoutRow() {
+  const v = useLandLayout()
+  return (
+    <Row
+      icon={<MonitorPlay className="w-4 h-4" />}
+      title="Teléfono acostado"
+      desc={v === 'spotify' ? 'Como Spotify: menú y reproductor a la izquierda; el video minimizado flota sobre él' : 'Como YouTube Music: barra abajo y reproductor chico al centro'}
+    >
+      <select
+        value={v}
+        onChange={(e) => setLandLayout(e.target.value as LandLayout)}
+        aria-label="Diseño con el teléfono acostado"
+        className="shrink-0 h-9 rounded-full bg-surface-2 border border-white/10 px-3 text-sm text-white"
+      >
+        <option value="ytm">YouTube Music</option>
+        <option value="spotify">Spotify</option>
+      </select>
+    </Row>
+  )
+}
+
 function VideoQualityRow() {
   const [q, setQ] = useState<VideoQuality>('auto')
   useEffect(() => {

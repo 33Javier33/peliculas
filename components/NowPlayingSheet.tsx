@@ -19,6 +19,7 @@ import RelatedSheet from '@/components/RelatedSheet'
 import { usePlaylistStore } from '@/store/playlistStore'
 import { useYtSocial, compactNum } from '@/lib/yt-social'
 import { usePhoneLandscape } from '@/lib/use-phone-landscape'
+import QualityChip from '@/components/QualityChip'
 import SongAboutCard from '@/components/SongAboutCard'
 import { useSwipeDown } from '@/lib/use-swipe-down'
 import SheetHandle from '@/components/SheetHandle'
@@ -495,6 +496,8 @@ export default function NowPlayingSheet({
                     <ThumbsDown className="w-5 h-5" />
                   </button>
                 </div>
+                {/* Calidad del video (solo con el video a la vista) */}
+                {inline && <QualityChip className={chip} />}
                 <button onClick={() => setLyricsOpen(true)} className={chip}>
                   <Quote className="w-5 h-5" /> Letra
                 </button>

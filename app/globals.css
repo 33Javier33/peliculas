@@ -693,3 +693,47 @@ html[data-theme] .cpn-play:not(.cpn-play-main):hover svg {
     overflow: hidden;
   }
 }
+
+/* ===== Teléfono acostado, diseño «Spotify» (Configuración): menú y reproductor a la izquierda ===== */
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-land='spotify'] body {
+    padding-left: 15rem;
+  }
+  html[data-land='spotify'] header {
+    left: 15rem !important;
+  }
+  /* La barra de abajo y el reproductor chico de siempre no se ven (el menú tiene los suyos). El
+     reproductor sigue montado: la música no se corta */
+  html[data-land='spotify'] nav[aria-label='Navegación principal'] {
+    display: none !important;
+  }
+  html[data-land='spotify'] [data-player-dock] {
+    left: 0 !important;
+    right: auto !important;
+    width: 15rem;
+    bottom: 0 !important;
+  }
+  html[data-land='spotify'] [data-mini-bar] {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    border: 0 !important;
+  }
+  /* El video minimizado flota sobre el reproductor del menú (y se puede agrandar) */
+  html[data-land='spotify'] [data-float-video] {
+    position: fixed !important;
+    left: 0.5rem !important;
+    right: auto !important;
+    bottom: 132px !important;
+    width: 14rem !important;
+    max-width: none !important;
+    transition: width 0.2s ease-out;
+  }
+  html[data-land='spotify'] [data-float-video][data-big] {
+    /* (lo más grande que quepa entre el reproductor del menú y el borde de arriba) */
+    width: min(62vw, 560px, calc((100vh - 148px) * 16 / 9)) !important;
+  }
+}

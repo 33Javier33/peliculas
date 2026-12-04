@@ -33,6 +33,8 @@ import {
   TvMinimalPlay,
   Cast,
   MonitorSmartphone,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react'
 import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
@@ -2823,6 +2825,8 @@ export default function MusicPlayerBar() {
     window.addEventListener('cpn-open-cast', on)
     return () => window.removeEventListener('cpn-open-cast', on)
   }, [canCast])
+  // Video flotante agrandado (diseño Spotify acostado)
+  const [floatBig, setFloatBig] = useState(false)
   const watchingVideoRef = useRef<() => boolean>(() => false)
   watchingVideoRef.current = () => !!inlineRef.current || (asVideo && !useAudio)
   const [tvNotice, setTvNotice] = useState<string | null>(null)
@@ -3237,13 +3241,23 @@ export default function MusicPlayerBar() {
       {/* ===== PLAYER BAR ===== */}
       {/* Con el control remoto activo (suena en otro dispositivo) la barra local se oculta: sigue
           montada para no cortar nada, y vuelve al tocar «Escuchar aquí» o cerrar el control remoto */}
-      <div ref={barRef} className={`fixed bottom-14 sm:bottom-0 left-0 right-0 z-[80] select-none flex flex-col ${remoteMode && !isPlaying ? 'opacity-0 pointer-events-none' : ''}`}>
+      <div ref={barRef} data-player-dock="" className={`fixed bottom-14 sm:bottom-0 left-0 right-0 z-[80] select-none flex flex-col ${remoteMode && !isPlaying ? 'opacity-0 pointer-events-none' : ''}`}>
         {/* Ventana flotante con el video (sobre la app; al cerrarla la música sigue) */}
         {inline?.place === 'float' && (
           <div
             data-cpn-video={isPlaying ? 'playing' : 'paused'}
+            data-float-video=""
+            data-big={floatBig ? '' : undefined}
             className="absolute right-2 bottom-[calc(100%+12px)] z-10 w-[62vw] max-w-[360px] aspect-video rounded-xl overflow-hidden border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.6)] bg-black"
           >
+            {/* Diseño Spotify acostado: el video flota sobre el menú; este botón lo agranda o achica */}
+            <button
+              onClick={() => setFloatBig((b) => !b)}
+              className="hidden [html[data-land=spotify]_&]:flex absolute left-2 top-2 z-30 w-9 h-9 rounded-full bg-black/60 text-white items-center justify-center"
+              aria-label={floatBig ? 'Achicar el video' : 'Agrandar el video'}
+            >
+              {floatBig ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
             {inline.native ? (
               <SyncedVideo
                 key={`${inline.id}-${inline.key ?? 0}`}
