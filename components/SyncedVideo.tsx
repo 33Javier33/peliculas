@@ -155,8 +155,9 @@ export default function SyncedVideo({
   }, [src])
   if (!src) return null
 
+  // data-cpn-video: al salir de la app el teléfono lo pasa a la ventana flotante (como en PulsoMedia)
   return (
-    <div ref={boxRef} data-synced-video className="absolute inset-0 bg-black">
+    <div ref={boxRef} data-synced-video data-cpn-video="" className="absolute inset-0 bg-black">
       {!ready && (
         <span className="absolute inset-0 flex items-center justify-center">
           <Loader2 className="w-8 h-8 text-white/60 animate-spin" />

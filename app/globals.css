@@ -236,6 +236,10 @@ html[data-splash='done'] #cpn-splash {
 .cpn-pip header {
   display: none !important;
 }
+/* El video del reproductor en la ventanita: entero (sin recortar los costados) */
+.cpn-pip [data-synced-video] video {
+  object-fit: contain !important;
+}
 /* Los botones de la ventana (agrandar, cerrar…) no sirven en la ventanita del teléfono */
 .cpn-pip [data-cpn-video] button,
 .cpn-pip [data-cpn-video] .animate-spin {
