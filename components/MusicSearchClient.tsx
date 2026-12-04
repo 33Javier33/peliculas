@@ -1,4 +1,7 @@
 'use client'
+import HideOptions from '@/components/HideOptions'
+import { useBlockedVersion, withoutBlocked } from '@/store/blockStore'
+import { cleanHistory } from '@/lib/history-cleanup'
 import SwipeRow from '@/components/SwipeRow'
 import QuickAccessGrid from '@/components/QuickAccessGrid'
 import CollapsibleCard from '@/components/CollapsibleCard'
@@ -18,11 +21,11 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { readSession, writeSession, patchSession } from '@/lib/session-cache'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Search, X, Loader2, AlertCircle, Music2, Library, History, TvMinimalPlay, Radio as RadioIcon, Tv, ChevronLeft, ChevronRight, Play } from 'lucide-react'
+import { Search, X, Loader2, AlertCircle, Music2, Library, History, TvMinimalPlay, Radio as RadioIcon, Tv, ChevronLeft, ChevronRight, Play, MoreVertical } from 'lucide-react'
 import MusicCard from '@/components/MusicCard'
 import { useSearchSuggestions, rememberSearch } from '@/components/SearchSuggestions'
 import { warmList, hoverWarm } from '@/lib/warm'
-import { useMusicStore } from '@/store/musicStore'
+import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import type { MusicVideo, ForYouResult } from '@/lib/youtube-music'
 import type { CatalogArtist, CatalogAlbum } from '@/lib/catalog'
 
@@ -81,6 +84,16 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
   const [isForYouLoading, setIsForYouLoading] = useState(false)
 
   // Perfil: artistas más escuchados últimamente (lo reciente pesa más) + ids recientes
+  // Una vez a la semana: fuera del historial los videos que no son música (venían de PulsoTube)
+  useEffect(() => {
+    if (!hasHydrated) return
+    const t = setTimeout(() => void cleanHistory(), 3000)
+    return () => clearTimeout(t)
+  }, [hasHydrated])
+  // Lo oculto («No me interesa» / «No recomendar a…») no aparece en Hecho para ti
+  const blockedV = useBlockedVersion()
+  const [hideFor, setHideFor] = useState<{ id: string; title: string; channelTitle: string } | null>(null)
+  const forYouVideos = useMemo(() => (forYou ? withoutBlocked(forYou.videos) : []), [forYou, blockedV]) // eslint-disable-line react-hooks/exhaustive-deps
   const profile = useMemo(() => {
     const recent = history.slice(0, 30)
     const score = new Map<string, number>()
@@ -566,11 +579,11 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                   className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]"
                 >
                   {forYou
-                    ? forYou.videos.map((video, index) => (
+                    ? forYouVideos.map((video, index) => (
+                        <div key={video.id} className="relative snap-start shrink-0 w-[78%] sm:w-80">
                         <button
-                          key={video.id}
-                          onClick={() => play(forYou.videos, index)}
-                          className="group relative snap-start shrink-0 w-[78%] sm:w-80 aspect-[16/10] rounded-2xl overflow-hidden bg-surface-2 text-left"
+                          onClick={() => play(forYouVideos, index)}
+                          className="group relative w-full aspect-[16/10] rounded-2xl overflow-hidden bg-surface-2 text-left block"
                         >
                           {video.thumbnail && (
                             <Image
@@ -591,6 +604,15 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                             <Play className="w-4 h-4 text-white fill-white ml-0.5" />
                           </span>
                         </button>
+                        {/* ⋮: no me interesa este video / no recomendar al artista */}
+                        <button
+                          onClick={() => setHideFor({ id: video.id, title: video.title, channelTitle: video.channelTitle })}
+                          className="absolute right-2 top-2 w-9 h-9 rounded-full bg-black/55 backdrop-blur-sm text-white flex items-center justify-center"
+                          aria-label="Opciones: no me interesa o no recomendar al artista"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+                        </div>
                       ))
                     : Array.from({ length: 3 }).map((_, i) => (
                         <div key={i} className="shrink-0 w-[78%] sm:w-80 aspect-[16/10] rounded-2xl bg-surface-2 animate-pulse" />
@@ -638,27 +660,48 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                 </ol>
               </SectionSheet>
             )}
+            {hideFor && (
+              <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label="Opciones del video">
+                <button className="absolute inset-0 bg-black/60" onClick={() => setHideFor(null)} aria-label="Cerrar" />
+                <div className="relative w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-surface-1 border border-white/10 pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
+                  <div className="px-5 pb-2">
+                    <p className="text-white font-semibold line-clamp-2">{hideFor.title}</p>
+                    <p className="text-slate-400 text-sm truncate">{hideFor.channelTitle}</p>
+                  </div>
+                  <HideOptions track={hideFor} artist={parseTrackMeta(hideFor as never).artist || hideFor.channelTitle} kind="video" onDone={() => setHideFor(null)} />
+                </div>
+              </div>
+            )}
             {sheet === 'foryou' && forYou && (
               <SectionSheet
                 title="Hecho para ti"
                 subtitle={forYouSubtitle ? `Según lo que escuchas: ${forYouSubtitle}` : 'Según lo que escuchas'}
                 onClose={closeSheet}
                 action={
-                  <button onClick={() => play(forYou.videos, 0)} className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-white text-black px-3.5 py-2 text-xs font-bold">
+                  <button onClick={() => play(forYouVideos, 0)} className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-white text-black px-3.5 py-2 text-xs font-bold">
                     <Play className="w-3.5 h-3.5 fill-black" /> Reproducir
                   </button>
                 }
               >
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {forYou.videos.map((video, index) => (
-                    <button key={video.id} onClick={() => play(forYou.videos, index)} className="group text-left min-w-0">
+                  {forYouVideos.map((video, index) => (
+                    <div key={video.id} className="relative min-w-0">
+                    <button onClick={() => play(forYouVideos, index)} className="group text-left min-w-0 w-full">
                       <span className="relative block aspect-video rounded-xl overflow-hidden bg-surface-2">
                         {video.thumbnail && <Image src={video.thumbnail} alt="" fill sizes="(max-width: 640px) 45vw, 240px" className="object-cover group-hover:scale-105 transition-transform duration-500" />}
                         <TrackStateOverlay id={video.id} />
                       </span>
                       <span className="block text-white text-sm font-semibold leading-tight line-clamp-2 mt-1.5 group-hover:text-violet-300">{video.title}</span>
-                      <span className="block text-slate-400 text-xs truncate">{video.channelTitle}</span>
+                      <span className="block text-slate-400 text-xs truncate pr-8">{video.channelTitle}</span>
                     </button>
+                    <button
+                      onClick={() => setHideFor({ id: video.id, title: video.title, channelTitle: video.channelTitle })}
+                      className="absolute right-0 bottom-0 w-8 h-8 flex items-center justify-center text-slate-400"
+                      aria-label="Opciones: no me interesa o no recomendar al artista"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                    </div>
                   ))}
                 </div>
               </SectionSheet>

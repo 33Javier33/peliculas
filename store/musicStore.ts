@@ -530,6 +530,9 @@ export const useMusicStore = create<MusicStore>()(
         if (video.audioUrl) return
         // Las radios en vivo no cuentan para el historial ni para "Para ti"
         if (video.streamUrl) return
+        // Videos de PulsoTube que no son música (explicaciones, noticias…): no van a «Escuchado
+        // recientemente» (de ahí salen «Hecho para ti» y la radio: se mezclaban con las canciones)
+        if (video.tube && !isMusicTrack(video)) return
         const meta = parseTrackMeta(video)
         const { history } = get()
         const existing = history.find((h) => h.id === video.id)
