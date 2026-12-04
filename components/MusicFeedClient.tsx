@@ -297,6 +297,8 @@ function FeedItem({
   // App: pausa y play van al reproductor de la app (el sonido)
   const appPlaying = useMusicStore((s) => s.isPlaying)
   const [nativeFailed, setNativeFailed] = useState(false)
+  const [noImage, setNoImage] = useState(false)
+  useEffect(() => setNoImage(false), [v.id])
   const asImage = native && !nativeFailed
 
   // Al ser el que se ve: suena y arranca (con sonido si ya se permite). El reproductor a veces ignora
@@ -380,12 +382,17 @@ function FeedItem({
               videoId={v.id}
               fit="cover"
               bare
-              onFail={() => {
-                // Sin imagen del teléfono: el video de YouTube con su sonido (la canción se pausa)
-                useMusicStore.getState().setIsPlaying(false)
-                setNativeFailed(true)
-              }}
+              onFail={() => setNoImage(true)}
             />
+            {/* Sin imagen (señal débil): la carátula y sigue la canción de la app (el sonido nunca
+                pasa al video de YouTube: eso traía el lag y los cortes al bloquear) */}
+            {noImage && (
+              <div className="absolute inset-0 z-[5] bg-black">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`} alt="" className="absolute inset-0 w-full h-full object-cover opacity-70" />
+                <p className="absolute left-4 right-4 top-1/3 text-center text-white text-sm font-semibold drop-shadow">No se pudo cargar la imagen del video (señal débil). Sigue la canción.</p>
+              </div>
+            )}
           </div>
         )}
         {mounted && !asImage && (

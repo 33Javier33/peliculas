@@ -638,8 +638,12 @@ export default function MusicPlayerBar() {
   /** La imagen del teléfono no cargó: el video de YouTube (con el traspaso de sonido de antes) */
   const nativeVideoFailed = useCallback(() => {
     // (para el panel de administración: saber si la imagen del teléfono falla)
-    reportError('video', 'La imagen del video del teléfono no cargó: se usó el video de YouTube (con corte al bloquear)')
-    setInline((cur) => (cur && cur.native ? { ...cur, native: false, start: (playerRef.current as unknown as HTMLMediaElement | null)?.currentTime ?? cur.start, key: Date.now() } : cur))
+    reportError('video', 'La imagen del video del teléfono no cargó (ni en calidad liviana): siguió la canción')
+    // El sonido NO pasa al video de YouTube (eso traía el lag, los cortes al bloquear y el sonido
+    // saliendo del video): sigue la canción de la app con su carátula y se avisa
+    setInline((cur) => (cur && cur.native ? null : cur))
+    setTvNotice('No se pudo cargar el video (señal débil). Sigue la canción; prueba «Video» otra vez en un rato')
+    window.setTimeout(() => setTvNotice(null), 7000)
   }, [])
   // El video «solo imagen» se pega al audio de la canción
   useEffect(() => {

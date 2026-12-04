@@ -27,6 +27,12 @@ export function syncedVideoUrl(id: string, quality?: VideoQuality): string | nul
   }
 }
 
+/** ¿Conexión lenta? (2G/3G o poca velocidad): la imagen tiene más tiempo para llegar */
+const slowNet = () => {
+  const c = (navigator as unknown as { connection?: { effectiveType?: string; downlink?: number; saveData?: boolean } }).connection
+  return !!c && (!!c.saveData || /2g|3g/.test(c.effectiveType || '') || (!!c.downlink && c.downlink < 0.7))
+}
+
 /** El audio de la canción (lo expone la barra del reproductor) */
 const audioEl = () => (window as unknown as { __cpnAudioEl?: () => HTMLMediaElement | null }).__cpnAudioEl?.() ?? null
 
@@ -77,7 +83,10 @@ export default function SyncedVideo({
     window.addEventListener(QUALITY_EVENT, on)
     return () => window.removeEventListener(QUALITY_EVENT, on)
   }, [])
-  const src = syncedVideoUrl(videoId, quality)
+  // Si la imagen no llega (señal débil), se reintenta una vez en calidad liviana antes de rendirse
+  const [lite, setLite] = useState(false)
+  useEffect(() => setLite(false), [videoId, quality])
+  const src = syncedVideoUrl(videoId, lite ? 'medium' : quality)
 
   useEffect(() => {
     setReady(false)
@@ -87,12 +96,14 @@ export default function SyncedVideo({
     const fail = () => {
       if (failed) return
       failed = true
-      failRef.current()
+      // Primer intento fallido: otra vez en 360p (pesa mucho menos); recién después se rinde
+      if (!lite && phoneVideoHeight(quality) > 360) setLite(true)
+      else failRef.current()
     }
     // Si no muestra imagen a tiempo, se usa el video de YouTube (las calidades altas tienen más margen)
     const giveUp = setTimeout(() => {
       if (v.readyState < 2) fail()
-    }, /h=(\d+)/.test(src) && Number(src.match(/h=(\d+)/)![1]) > 720 ? 20000 : 12000)
+    }, slowNet() ? 25000 : /h=(\d+)/.test(src) && Number(src.match(/h=(\d+)/)![1]) > 720 ? 20000 : 15000)
     v.addEventListener('error', fail)
     const onData = () => setReady(true)
     v.addEventListener('loadeddata', onData)
@@ -149,7 +160,7 @@ export default function SyncedVideo({
       v.removeEventListener('error', fail)
       v.removeEventListener('loadeddata', onData)
     }
-  }, [src])
+  }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!src) failRef.current()

@@ -379,9 +379,10 @@ object AudioServer {
             fun isAvc(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.format == MediaFormat.MPEG_4 && (v.codec ?: "").startsWith("avc1")
             fun isHigh(v: org.schabi.newpipe.extractor.stream.VideoStream) =
                 (v.format == MediaFormat.WEBM && (v.codec ?: "").startsWith("vp9")) || (v.format == MediaFormat.MPEG_4 && (v.codec ?: "").startsWith("av01"))
-            val vids = info.videoOnlyStreams.filter {
-                it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && (isAvc(it) || (maxH > 1080 && isHigh(it)))
-            }
+            val all = info.videoOnlyStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            // Algunos videos (conciertos subidos por fans, en vivo…) no traen H.264: entonces VP9/AV1,
+            // que el teléfono también muestra (antes no había imagen y se pasaba al video de YouTube)
+            val vids = all.filter { isAvc(it) || (maxH > 1080 && isHigh(it)) }.ifEmpty { all.filter { isHigh(it) } }
             // La más alta que no pase de lo pedido; a igual alto, H.264 (más liviana de mostrar) y luego VP9
             fun score(v: org.schabi.newpipe.extractor.stream.VideoStream) =
                 height(v) * 10000L + (if (isAvc(v)) 600 else if (v.format == MediaFormat.WEBM) 300 else 0) + v.fps
