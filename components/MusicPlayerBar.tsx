@@ -1506,8 +1506,33 @@ export default function MusicPlayerBar() {
       // La versión de alta calidad de archive.org que no arranca en 8 s se cambia por la de siempre
       // (antes se esperaban 40 s: parecía que los discos no cargaban)
       const hqStart = !!audioUrl?.includes('/api/archive-best') && lastTime <= 0
-      const limit = isLive ? LIVE_STALL_MS : hqStart ? 8000 : isLocal ? (lastTime <= 0 ? FILE_START_MS : FILE_STALL_MS) : lastTime <= 0 ? startLimit : STALL_MS
+      // Congelada a mitad (sonaba y se acabó lo descargado sin que llegue nada más): se reconecta a
+      // los 8 s (una descarga lenta que sigue avanzando no cuenta: no llega aquí)
+      const frozenMid = !!el && !isLive && !isLocal && el.currentTime > 0.2 && el.readyState < 3
+      const limit = isLive ? LIVE_STALL_MS : frozenMid ? 8000 : hqStart ? 8000 : isLocal ? (lastTime <= 0 ? FILE_START_MS : FILE_STALL_MS) : lastTime <= 0 ? startLimit : STALL_MS
       if (Date.now() - lastProgressRef.current < limit) return
+      // Ya empezó y quedó congelada a mitad (señal débil: la conexión se colgó sin dar error y no
+      // queda audio guardado): se reconecta desde el mismo segundo, sin saltar la canción. Antes
+      // solo se le volvía a dar play y podía quedar congelada mucho rato
+      if (el && !el.error && !isLive && el.currentTime > 0.2 && el.readyState < 3 && navigator.onLine !== false) {
+        lastProgressRef.current = Date.now()
+        if (retryMidSong()) return
+        if (!isNativeSrc && !isLocal) {
+          const at = el.currentTime
+          try {
+            el.load()
+            const seek = () => {
+              el.removeEventListener('loadedmetadata', seek)
+              try {
+                el.currentTime = at
+              } catch {}
+            }
+            el.addEventListener('loadedmetadata', seek)
+          } catch {}
+          if (useMusicStore.getState().isPlaying) el.play()?.catch?.(() => {})
+          return
+        }
+      }
       // Ya empezó o ya tiene audio para sonar (llegó justo ahora): no se da por perdida (antes se
       // saltaba una canción que acababa de arrancar)
       if (el && !el.error && (el.currentTime > 0.2 || el.readyState >= 3)) {
@@ -1520,7 +1545,21 @@ export default function MusicPlayerBar() {
       else markAudioFailed(currentId)
     }, 3000)
     return () => clearInterval(timer)
-  }, [useAudio, isPlaying, currentId, audioUrl, markAudioFailed, isLive, isLocal, isNativeSrc])
+  }, [useAudio, isPlaying, currentId, audioUrl, markAudioFailed, isLive, isLocal, isNativeSrc, retryMidSong])
+
+  // Volvió la señal (salió del túnel, cambió de antena o de Wi-Fi a datos): si la canción estaba
+  // esperando datos, se reconecta al instante desde el mismo segundo (no a los 15 s)
+  useEffect(() => {
+    if (isLive) return
+    const onOnline = () => {
+      const el = playerRef.current as unknown as HTMLAudioElement | null
+      if (!el || !useMusicStore.getState().isPlaying || el.readyState >= 3 || !(el.currentTime > 0.2)) return
+      lastProgressRef.current = Date.now()
+      if (!retryMidSong()) el.play()?.catch?.(() => {})
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [isLive, retryMidSong])
 
   // Al volver la conexión (cambio de Wi-Fi a datos, túnel…) la radio se reconecta al instante
   useEffect(() => {

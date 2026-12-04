@@ -52,8 +52,13 @@ export async function cachedJson<T>(url: string, ttl = 3600_000, keep: (data: T)
     return hit.data as T
   }
   const running = inflight.get(url)
-  if (running) return running as Promise<T | null>
-  const p = fetch(url)
+  // Con lo guardado (aunque esté viejo) y la red lenta (señal débil): a los 3 s se muestra lo
+  // guardado y la consulta sigue por detrás (se actualiza para la próxima vez)
+  if (running) return hit ? Promise.race([running as Promise<T | null>, new Promise<T>((r) => setTimeout(() => r(hit.data as T), 3000))]) : (running as Promise<T | null>)
+  // Sin respuesta en 25 s se da por fallida (con señal muy débil una consulta podía quedar colgada)
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const abortTimer = ctl ? setTimeout(() => ctl.abort(), 25000) : undefined
+  const p = fetch(url, ctl ? { signal: ctl.signal } : undefined)
     .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(String(r.status)))))
     .then((data) => {
       // Solo se guarda lo que sirve (una respuesta vacía no queda una semana en el teléfono)
@@ -61,7 +66,11 @@ export async function cachedJson<T>(url: string, ttl = 3600_000, keep: (data: T)
       return data
     })
     .catch(() => (hit?.data as T) ?? null)
-    .finally(() => inflight.delete(url))
+    .finally(() => {
+      clearTimeout(abortTimer)
+      inflight.delete(url)
+    })
   inflight.set(url, p)
+  if (hit) return Promise.race([p, new Promise<T>((r) => setTimeout(() => r(hit.data as T), 3000))])
   return p
 }

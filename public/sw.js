@@ -36,6 +36,38 @@ async function imageResponse(request, url) {
   return fetch(request)
 }
 
+// ===== Datos con respaldo para señal débil =====
+const API_CACHE = 'cpn-api-v1'
+const API_OFFLINE = /^\/api\/(artist-top|artist-genres|catalog\/(related|similar|search|artist-tracks|album|releases|track-info)|song-info|music-info|social|lyrics|suggest|radio|archive-radio|nts|free-movies|free-services|watch-providers|yt-info|version)(\/|$)/
+let apiPuts = 0
+
+// ¿Conexión lenta? (2G/3G o poca velocidad): se espera menos a la red antes de usar lo guardado
+function slowNet() {
+  const c = self.navigator && self.navigator.connection
+  return !!c && (c.saveData || /2g|3g/.test(c.effectiveType || '') || (c.downlink > 0 && c.downlink < 0.7))
+}
+
+async function apiResponse(event, request) {
+  const cache = await caches.open(API_CACHE)
+  const network = fetch(request).then(async (res) => {
+    if (res.ok) {
+      await cache.put(request, res.clone()).catch(() => {})
+      if (++apiPuts % 40 === 0) cache.keys().then((k) => k.length > 400 && Promise.all(k.slice(0, k.length - 400).map((x) => cache.delete(x))))
+    }
+    return res
+  })
+  const cached = await cache.match(request)
+  if (!cached) return network.catch(() => new Response(JSON.stringify({ error: 'sin conexión' }), { status: 503, headers: { 'Content-Type': 'application/json' } }))
+  // La red sigue actualizando la copia aunque se responda con lo guardado
+  event.waitUntil(network.catch(() => {}))
+  const slow = new Promise((resolve) => setTimeout(resolve, slowNet() ? 2500 : 4000, null))
+  try {
+    const res = await Promise.race([network, slow])
+    if (res && res.ok) return res
+  } catch {}
+  return cached
+}
+
 const OFFLINE_URLS = ['/', '/music', '/music/library', '/music/me-gusta', '/radio', '/tv', '/peliculas', '/cine', '/novedades']
 
 // Partes de la app que se cargan "a pedido" (reproductor, ventanas…): están en el índice de webpack.
@@ -84,7 +116,7 @@ self.addEventListener('activate', (event) => {
       // pantalla ya abierta puede seguir pidiéndolos (sobre todo sin conexión)
       const cache = await caches.open(CACHE)
       for (const k of await caches.keys()) {
-        if (k === CACHE || k === IMG_CACHE) continue
+        if (k === CACHE || k === IMG_CACHE || k === API_CACHE) continue
         const old = await caches.open(k)
         for (const req of await old.keys()) {
           if (new URL(req.url).pathname.startsWith('/_next/static/') && !(await cache.match(req))) {
@@ -114,6 +146,12 @@ self.addEventListener('fetch', (event) => {
   ) {
     if (url.searchParams.get('cpn-img') === '1') url.searchParams.delete('cpn-img')
     event.respondWith(imageResponse(request, url))
+    return
+  }
+  // Datos de música (artistas, discos, letras, radios…): red primero; con señal débil (no responde
+  // en 4 s) o sin conexión se usa la última copia guardada, y la red la actualiza por detrás
+  if (url.origin === self.location.origin && API_OFFLINE.test(url.pathname)) {
+    event.respondWith(apiResponse(event, request))
     return
   }
   // Solo nuestro origen; las APIs y los audios siempre van a la red.
@@ -148,7 +186,8 @@ self.addEventListener('fetch', (event) => {
           if (res.ok) cache.put(request, res.clone())
           return res
         })
-        const slow = new Promise((resolve) => setTimeout(resolve, 6000, null))
+        // (Con conexión lenta se espera menos: 3 s en vez de 6)
+        const slow = new Promise((resolve) => setTimeout(resolve, slowNet() ? 3000 : 6000, null))
         try {
           const res = await Promise.race([network, slow])
           if (res) return res

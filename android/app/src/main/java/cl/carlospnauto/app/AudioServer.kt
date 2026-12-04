@@ -102,7 +102,12 @@ object AudioServer {
                 out.write(m)
                 out.write(h.bytes)
             }
-            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_DISK_HEADS)?.forEach { it.delete() }
+            // Las más recientes: hasta 30 y hasta ~150 MB (las canciones enteras ocupan más)
+            var used = 0L
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.forEachIndexed { i, f ->
+                used += f.length()
+                if (i >= MAX_DISK_HEADS || used > 150L * 1024 * 1024) f.delete()
+            }
         }
     }
 
@@ -557,8 +562,31 @@ object AudioServer {
     private val prefetchQueue = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val prefetchPending: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    private fun keepRoom() {
+    // La canción que sigue se baja ENTERA (no solo su comienzo): si la señal cae (túnel, ascensor,
+    // zona con poca cobertura) suena completa sin internet y sin cortes. Es lo mismo que se gastaría
+    // al escucharla. Tope por canción y de memoria total (lo demás queda en el almacenamiento)
+    private const val FULL_MAX = 16L * 1024 * 1024
+    private const val MEM_MAX = 48L * 1024 * 1024
+
+    private fun keepRoom(extra: Long = HEAD_BYTES) {
         while (heads.size >= MAX_HEADS) heads.entries.minByOrNull { it.value.at }?.let { heads.remove(it.key) } ?: break
+        while (heads.values.sumOf { it.bytes.size.toLong() } + extra > MEM_MAX) heads.entries.minByOrNull { it.value.at }?.let { heads.remove(it.key) } ?: break
+    }
+
+    /** Lee hasta [max] bytes; si la conexión se corta a mitad, devuelve lo que alcanzó a bajar */
+    private fun java.io.InputStream.readUpTo(max: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(max, 4L * 1024 * 1024).toInt())
+        val buf = ByteArray(32 * 1024)
+        try {
+            while (out.size() < max) {
+                val n = read(buf, 0, minOf(buf.size.toLong(), max - out.size()).toInt())
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "Descarga cortada en ${out.size()} bytes: ${e.message}")
+        }
+        return out.toByteArray()
     }
 
     /** La siguiente canción: ya, en su propio hilo y con prioridad normal (es la que suena después) */
@@ -581,12 +609,16 @@ object AudioServer {
 
     private fun fresh(key: String): Boolean = headOf(key) != null
 
+    /** ¿Ya está entera (o hasta el tope)? La que sigue se completa aunque ya tuviera su comienzo */
+    private fun complete(key: String): Boolean = headOf(key)?.let { h -> h.total > 0 && h.bytes.size >= minOf(h.total, FULL_MAX) } ?: false
+
     private fun prefetchYt(id: String, urgent: Boolean) {
         if (!Regex("^[A-Za-z0-9_-]{11}$").matches(id)) return
         if (urgent) listGen++ else wantedGen[id] = listGen
-        if (fresh(id)) return
+        val ready = { if (urgent) complete(id) else fresh(id) }
+        if (ready()) return
         val work = Runnable {
-            if (fresh(id)) return@Runnable
+            if (ready()) return@Runnable
             if (!urgent) {
                 // De una lista que ya no corre: se omite
                 if (wantedGen[id] != listGen) return@Runnable
@@ -599,23 +631,44 @@ object AudioServer {
             }
             runCatching {
                 val r = resolve(id, background = !urgent)
-                val conn = (URL(r.url).openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", r.userAgent)
-                    setRequestProperty("Range", "bytes=0-${HEAD_BYTES - 1}")
-                    connectTimeout = 8000
-                    readTimeout = 15000
-                }
-                if (conn.responseCode == 200 || conn.responseCode == 206) {
-                    val total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                // La que sigue (urgent): entera, hasta 16 MB (YouTube entrega de a 8 MB por pedido).
+                // El resto de la lista: solo su comienzo (~30 s)
+                val want = if (urgent) FULL_MAX else HEAD_BYTES
+                val out = java.io.ByteArrayOutputStream()
+                var total = -1L
+                var pos = 0L
+                while (pos < want) {
+                    val from = pos
+                    val end = minOf(want, pos + CHUNK) - 1
+                    val conn = (URL(r.url).openConnection() as HttpURLConnection).apply {
+                        setRequestProperty("User-Agent", r.userAgent)
+                        setRequestProperty("Range", "bytes=$pos-$end")
+                        connectTimeout = 8000
+                        readTimeout = 15000
+                    }
+                    if (conn.responseCode != 200 && conn.responseCode != 206) {
+                        conn.disconnect()
+                        break
+                    }
+                    if (total < 0) total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
                         ?: conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-                    val bytes = conn.inputStream.use { it.readNBytesCompat(HEAD_BYTES.toInt()) }
-                    // Solo las últimas canciones preparadas (memoria acotada: ~10 MB)
-                    keepRoom()
+                    val part = conn.inputStream.use { it.readUpTo(end - pos + 1) }
+                    conn.disconnect()
+                    out.write(part)
+                    pos += part.size
+                    // Se cortó la señal (llegó menos de lo pedido) o ya está entera
+                    if (part.size.toLong() < end - from + 1 || (total in 1..pos)) break
+                    // Mientras tanto se pidió otra canción para sonar ya: la conexión es para ella
+                    if (!urgent && foreground.get() > 0) break
+                }
+                val bytes = out.toByteArray()
+                if (bytes.isNotEmpty()) {
+                    keepRoom(bytes.size.toLong())
                     val h = Head(bytes, total, r.mime, System.currentTimeMillis())
                     heads[id] = h
                     if (total > 0) saveHead(id, h)
+                    Log.i(TAG, "Preparada $id: ${bytes.size / 1024} KB de ${total / 1024} KB")
                 }
-                conn.disconnect()
             }.onFailure { Log.w(TAG, "No se pudo preparar $id: ${it.message}") }
         }
         if (urgent) {
