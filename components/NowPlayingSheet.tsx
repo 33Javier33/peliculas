@@ -619,7 +619,16 @@ export default function NowPlayingSheet({
       {infoOpen && !isLive && (
         <ArtistInfoModal onClose={() => setInfoOpen(false)} title={artist}>
           {/* Acerca de esta canción: su historia, inspiración, letra o grabación */}
-          <SongAboutCard title={songTitle} artist={artist} className="mb-4" />
+          <SongAboutCard
+            title={songTitle}
+            artist={artist}
+            className="mb-4"
+            onReadMore={() => {
+              // A su propia página: se puede seguir leyendo aunque cambie la canción
+              setInfoOpen(false)
+              onNavigate(`/music/sobre?${new URLSearchParams({ title: songTitle, artist, ...(video.album ? { album: video.album } : {}) })}`)
+            }}
+          />
           {!isLive && artist && <FollowByName name={artist} onNavigate={(href: string) => (setInfoOpen(false), onNavigate(href))} />}
           {/* Sobre el artista (y el disco): Wikipedia y MusicBrainz, de cualquier canción */}
           <ArtistAboutCard

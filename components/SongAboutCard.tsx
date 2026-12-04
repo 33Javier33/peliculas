@@ -50,9 +50,23 @@ export async function translateAll(items: string[], to: string): Promise<string[
 
 // Acerca de la canción que suena: su historia, en qué se inspira, la letra o cómo se grabó
 // (Wikipedia, en español o, si no hay, en inglés). Se lee aquí mismo, dentro de la app.
-export default function SongAboutCard({ title, artist, className = '' }: { title: string; artist: string; className?: string }) {
+export default function SongAboutCard({
+  title,
+  artist,
+  className = '',
+  onReadMore,
+  expanded = false,
+}: {
+  title: string
+  artist: string
+  className?: string
+  /** «Leer más» abre la página de la canción (no cambia aunque cambie la canción que suena) */
+  onReadMore?: () => void
+  /** Todo el texto a la vista (en esa página) */
+  expanded?: boolean
+}) {
   const [state, setState] = useState<{ key: string; song: SongInfo | null; loading: boolean }>({ key: '', song: null, loading: true })
-  const [more, setMore] = useState(false)
+  const [more, setMore] = useState(expanded)
   const lang = useLangStore((s) => s.lang)
   const setLang = useLangStore((s) => s.setLang)
   // Traducción a la vista (null = el texto original)
@@ -62,7 +76,7 @@ export default function SongAboutCard({ title, artist, className = '' }: { title
   const key = `${artist}|${title}`
   useEffect(() => {
     let cancelled = false
-    setMore(false)
+    setMore(expanded)
     setTr(null)
     setTrError('')
     setState({ key, song: null, loading: true })
@@ -176,7 +190,7 @@ export default function SongAboutCard({ title, artist, className = '' }: { title
                 </div>
               ))
             ) : (
-              <button onClick={() => setMore(true)} className="text-violet-300 text-sm font-semibold">
+              <button onClick={() => (onReadMore ? onReadMore() : setMore(true))} className="text-violet-300 text-sm font-semibold">
                 Leer más: {song.sections.map((s) => s.title.toLowerCase()).join(', ')}
               </button>
             ))}
