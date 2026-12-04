@@ -747,3 +747,24 @@ html[data-theme] .cpn-play:not(.cpn-play-main):hover svg {
     display: grid !important;
   }
 }
+
+/* Video a pantalla completa (toda la página): el video de turno ocupa la pantalla entera y sigue
+   así al pasar a la siguiente canción */
+html.cpn-vfs [data-synced-video][data-fs] {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  border-radius: 0 !important;
+  z-index: 2147483646 !important;
+}
+html.cpn-vfs *:has([data-synced-video][data-fs]) {
+  transform: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  contain: none !important;
+  z-index: 2147483646 !important;
+}
+html.cpn-vfs [data-synced-video][data-fs] video {
+  object-fit: contain !important;
+}

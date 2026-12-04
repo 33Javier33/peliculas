@@ -33,6 +33,9 @@ const slowNet = () => {
   return !!c && (!!c.saveData || /2g|3g/.test(c.effectiveType || '') || (!!c.downlink && c.downlink < 0.7))
 }
 
+/** Pantalla completa pedida (vale para el video que esté a la vista, también el de la canción siguiente) */
+let vfsWanted = false
+
 /** El audio de la canción (lo expone la barra del reproductor) */
 const audioEl = () => (window as unknown as { __cpnAudioEl?: () => HTMLMediaElement | null }).__cpnAudioEl?.() ?? null
 
@@ -59,19 +62,37 @@ export default function SyncedVideo({
   const boxRef = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   // Agrandar: la misma imagen a pantalla completa (sigue pegada a la canción, sin cortes)
+  // Pantalla completa de TODA la página (el video de turno se estira a toda la pantalla): al pasar
+  // a la siguiente canción el recuadro del video se cambia por otro y, si la pantalla completa era
+  // del recuadro, se salía de ella. Así sigue en pantalla completa con las que vienen
   const fullscreen = () => {
-    const box = boxRef.current
-    if (!box) return
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    else box.requestFullscreen?.().catch(() => {})
+    if (vfsWanted || document.fullscreenElement) {
+      vfsWanted = false
+      document.documentElement.classList.remove('cpn-vfs')
+      setIsFs(false)
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+      return
+    }
+    vfsWanted = true
+    document.documentElement.classList.add('cpn-vfs')
+    setIsFs(true)
+    document.documentElement.requestFullscreen?.().catch(() => {})
   }
   const failRef = useRef(onFail)
   failRef.current = onFail
   // Pantalla completa: controles propios (barra de tiempo, play, siguiente, me gusta, TV…) que
   // aparecen al tocar y se esconden solos a los 3,5 s
-  const [isFs, setIsFs] = useState(false)
+  const [isFs, setIsFs] = useState(() => vfsWanted)
   useEffect(() => {
-    const on = () => setIsFs(!!boxRef.current && document.fullscreenElement === boxRef.current)
+    // El video que entra (canción siguiente) sigue en pantalla completa si estaba puesta
+    if (vfsWanted) setIsFs(true)
+    const on = () => {
+      if (document.fullscreenElement) return
+      // Se salió (botón atrás del teléfono, gesto o el botón de salir)
+      vfsWanted = false
+      document.documentElement.classList.remove('cpn-vfs')
+      setIsFs(false)
+    }
     document.addEventListener('fullscreenchange', on)
     return () => document.removeEventListener('fullscreenchange', on)
   }, [])
@@ -169,7 +190,7 @@ export default function SyncedVideo({
 
   // data-cpn-video: al salir de la app el teléfono lo pasa a la ventana flotante (como en PulsoMedia)
   return (
-    <div ref={boxRef} data-synced-video data-cpn-video="" className="absolute inset-0 bg-black">
+    <div ref={boxRef} data-synced-video data-cpn-video="" data-fs={isFs ? '' : undefined} className="absolute inset-0 bg-black">
       {!ready && (
         <span className="absolute inset-0 flex items-center justify-center">
           <Loader2 className="w-8 h-8 text-white/60 animate-spin" />
@@ -202,7 +223,7 @@ export default function SyncedVideo({
           </button>
         )}
       </div>
-      {isFs && <FullscreenControls onExit={() => document.exitFullscreen().catch(() => {})} />}
+      {isFs && <FullscreenControls onExit={fullscreen} />}
       {qOpen && (
         <div className="absolute top-14 right-2 z-20 w-56 rounded-2xl bg-black/85 backdrop-blur-md border border-white/10 p-1.5 shadow-xl" role="menu" aria-label="Calidad del video">
           {VIDEO_QUALITIES.map((q) => (
