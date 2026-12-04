@@ -18,6 +18,7 @@ import CommentsSheet from '@/components/CommentsSheet'
 import RelatedSheet from '@/components/RelatedSheet'
 import { usePlaylistStore } from '@/store/playlistStore'
 import { useYtSocial, compactNum } from '@/lib/yt-social'
+import { usePhoneLandscape } from '@/lib/use-phone-landscape'
 import SongAboutCard from '@/components/SongAboutCard'
 import { useSwipeDown } from '@/lib/use-swipe-down'
 import SheetHandle from '@/components/SheetHandle'
@@ -165,6 +166,8 @@ export default function NowPlayingSheet({
   const video = queue[currentIndex]
   // (antes de cualquier return: es un hook)
   const trackLiked = useTrackLiked(video)
+  // Teléfono acostado: carátula o video a pantalla completa con los controles encima (YouTube Music)
+  const L = usePhoneLandscape()
   const { favoriteRadios, toggleFavoriteRadio } = useLiveStore()
   const [dragValue, setDragValue] = useState<number | null>(null)
   // La barra no puede quedar "agarrada": se suelta al cambiar de canción, al cerrar y, por si el
@@ -284,7 +287,7 @@ export default function NowPlayingSheet({
 
       {/* Cerrar: flotante, siempre a la vista aunque se baje hasta los comentarios */}
       <div className="absolute inset-x-0 top-0 z-20 pointer-events-none">
-        <div className="max-w-md mx-auto px-5 pt-[max(env(safe-area-inset-top),12px)] py-2">
+        <div className={L ? 'px-6 pt-2' : 'max-w-md mx-auto px-5 pt-[max(env(safe-area-inset-top),12px)] py-2'}>
           <button
             onClick={onClose}
             className="pointer-events-auto w-11 h-11 -ml-2 flex items-center justify-center text-white"
@@ -294,12 +297,14 @@ export default function NowPlayingSheet({
           </button>
         </div>
       </div>
-      <div className="relative h-full overflow-y-auto">
+      <div className={`relative h-full ${L ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {/* Todo el reproductor cabe en la pantalla (sin bajar): la portada se achica lo necesario.
             Sobre el artista y los comentarios van en una ventana aparte */}
-        <div className="max-w-md mx-auto h-full min-h-[560px] flex flex-col px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),12px)]">
+        <div className={L ? 'relative h-full flex flex-col px-6 pt-2 pb-3' : 'max-w-md mx-auto h-full min-h-[560px] flex flex-col px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),12px)]'}>
+          {/* Acostado: oscurecido arriba y abajo para que se lean los controles sobre la imagen */}
+          {L && <div className="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-black/70 via-black/25 to-black/80" aria-hidden />}
           {/* Barra superior como en YouTube Music: cerrar (flota encima), canción o video, TV y más */}
-          <div className="flex items-center justify-between gap-2 py-2">
+          <div className={`flex items-center justify-between gap-2 py-2 ${L ? 'relative z-10 order-0' : ''}`}>
             <span className="w-11 h-11 shrink-0" aria-hidden />
             {onWatchVideo || videoOn ? (
               <div className="flex p-1 rounded-full bg-white/10" role="tablist" aria-label="Canción o video">
@@ -352,10 +357,14 @@ export default function NowPlayingSheet({
           </div>
 
           {/* Portada: cuadrada y del tamaño que quepa (el resto del reproductor siempre a la vista) */}
-          <div ref={coverBoxRef} className="mt-3 mb-3 flex-1 min-h-[96px] flex items-center justify-center">
+          <div ref={coverBoxRef} className={L ? 'absolute inset-0 z-0' : 'mt-3 mb-3 flex-1 min-h-[96px] flex items-center justify-center'}>
             <div
-              className={`relative mx-auto rounded-2xl overflow-hidden bg-surface-2 shadow-[0_20px_60px_rgb(var(--acc-500)_/_0.35)] border border-white/10 ${inline ? 'w-full h-full' : 'aspect-square'}`}
-              style={inline ? undefined : { width: coverSize || '100%', height: coverSize || undefined }}
+              className={
+                L
+                  ? 'relative w-full h-full overflow-hidden bg-black'
+                  : `relative mx-auto rounded-2xl overflow-hidden bg-surface-2 shadow-[0_20px_60px_rgb(var(--acc-500)_/_0.35)] border border-white/10 ${inline ? 'w-full h-full' : 'aspect-square'}`
+              }
+              style={inline || L ? undefined : { width: coverSize || '100%', height: coverSize || undefined }}
             >
               {inline && inlineTimeRef && (
                 <div className="absolute inset-0 z-[2]">
@@ -363,7 +372,8 @@ export default function NowPlayingSheet({
                     <SyncedVideo
                       key={`${inline.id}-${(inline as { key?: number }).key ?? 0}`}
                       videoId={inline.id}
-                      fit="cover"
+                      fit={L ? 'contain' : 'cover'}
+                      bare={L}
                       onFail={() => onInlineNativeFail?.()}
                       onFloat={onInlineFloat}
                     />
@@ -389,14 +399,18 @@ export default function NowPlayingSheet({
                 <LiveArtwork src={video.thumbnail} alt={video.title} sizes="(max-width: 448px) 90vw, 400px" imageClassName="object-contain p-10" />
               ) : (
                 video.thumbnail && (
-                  <Image src={video.thumbnail} alt={video.title} fill sizes="(max-width: 448px) 90vw, 400px" className="object-cover" priority />
+                  <>
+                    {/* Acostado: la carátula entera al centro, con ella misma difuminada de fondo */}
+                    {L && <Image src={video.thumbnail} alt="" fill sizes="100vw" className="object-cover blur-2xl scale-110 opacity-60" aria-hidden />}
+                    <Image src={video.thumbnail} alt={video.title} fill sizes={L ? '100vw' : '(max-width: 448px) 90vw, 400px'} className={L ? 'object-contain' : 'object-cover'} priority />
+                  </>
                 )
               )}
               {isLive ? (
                 <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 whitespace-nowrap bg-black/60 backdrop-blur-md text-emerald-400 text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-1 rounded-full font-display">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> En vivo
                 </span>
-              ) : audioMode && !inline && (
+              ) : audioMode && !inline && !L && (
                 <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 whitespace-nowrap bg-black/60 backdrop-blur-md text-emerald-400 text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-1 rounded-full font-display">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Modo audio
                 </span>
@@ -405,7 +419,7 @@ export default function NowPlayingSheet({
           </div>
 
           {/* Título (la flecha abre «Sobre la canción y el artista») */}
-          <div className="min-w-0">
+          <div className={`min-w-0 ${L ? 'relative z-10 order-1 -mt-1 max-w-[60%]' : ''}`}>
             {video.archiveRadio && (
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-violet-300">
                 {video.fromLibrary ? '♥ De tu biblioteca · ' : ''}Radio de Internet Archive
@@ -416,14 +430,14 @@ export default function NowPlayingSheet({
               className="max-w-full flex items-center gap-1.5 text-left"
               aria-label={isLive ? songTitle : `${songTitle}: sobre la canción y ${artist}`}
             >
-              <h2 className="min-w-0 text-white text-[26px] leading-[32px] font-extrabold truncate">{songTitle}</h2>
+              <h2 className={`min-w-0 text-white font-extrabold truncate ${L ? 'text-xl leading-7 drop-shadow' : 'text-[26px] leading-[32px]'}`}>{songTitle}</h2>
               {!isLive && artist && <ChevronRight className="w-6 h-6 text-slate-300 shrink-0" />}
             </button>
             <p className="text-slate-400 text-base truncate">{artist}</p>
           </div>
 
           {/* Fila de botones como en YouTube Music (se desliza hacia el lado) */}
-          <div className="mt-3 -mx-5 px-5 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className={`flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${L ? 'relative z-10 order-5 mt-2 -mx-6 px-6' : 'mt-3 -mx-5 px-5'}`}>
             {isLive ? (
               <button onClick={() => toggleFavoriteRadio(video)} className={chip} aria-pressed={isSaved}>
                 <Heart className={`w-5 h-5 ${isSaved ? 'fill-violet-300 text-violet-300' : ''}`} /> {isSaved ? 'Favorita' : 'Agregar a favoritas'}
@@ -481,14 +495,14 @@ export default function NowPlayingSheet({
 
           {/* Progreso (las radios en vivo no tienen duración) */}
           {isLive ? (
-            <div className="mt-3 h-[52px] flex flex-col justify-center">
+            <div className={`mt-3 h-[52px] flex flex-col justify-center ${L ? 'relative z-10 order-4' : ''}`}>
               <div className="h-1 rounded-full bg-gradient-to-r from-emerald-500 via-violet-500 to-purple-500" />
               <p className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-[0.08em] font-display mt-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Transmisión en vivo
               </p>
             </div>
           ) : (
-          <div className="mt-4">
+          <div className={L ? 'relative z-10 order-4' : 'mt-4'}>
             <div className="relative h-6 flex items-center group">
               <div className="absolute inset-x-0 h-1 group-active:h-1.5 rounded-full bg-white/12 overflow-hidden transition-all">
                 <div
@@ -528,7 +542,7 @@ export default function NowPlayingSheet({
           )}
 
           {/* Controles */}
-          <div className="flex items-center justify-between mt-2">
+          <div className={L ? 'relative z-10 order-2 flex-1 flex items-center justify-center gap-6' : 'flex items-center justify-between mt-2'}>
             <button onClick={toggleShuffle} className={sideBtn(shuffle)} aria-label="Mezclar" aria-pressed={shuffle}>
               <Shuffle className="w-6 h-6" />
               {shuffle && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-current" />}
@@ -598,7 +612,7 @@ export default function NowPlayingSheet({
 
           {/* En la TV: lo que suena va a la TV (la TV sigue la cola sola) */}
           {castDevice ? (
-            <div className="mt-6 flex items-center gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 px-4 py-3">
+            <div className={`flex items-center gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 px-4 py-3 ${L ? 'hidden' : 'mt-6'}`}>
               <Cast className="w-5 h-5 text-emerald-300 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block text-emerald-200 text-sm font-semibold truncate">Sonando en {castDevice}</span>
@@ -611,7 +625,7 @@ export default function NowPlayingSheet({
           ) : null}
 
           {/* Abajo, como «Relacionado» en YouTube Music: más canciones del artista y parecidos */}
-          {!isLive && artist && (
+          {!isLive && artist && !L && (
             <button onClick={() => setRelatedOpen(true)} className="mt-3 shrink-0 w-full flex flex-col items-center gap-2 pt-1 pb-1" aria-label={`Más de ${artist} y artistas similares`}>
               <span className="w-10 h-1 rounded-full bg-white/30" aria-hidden />
               <span className="max-w-full truncate text-white text-[15px] font-semibold">{artist}</span>

@@ -3416,11 +3416,12 @@ export default function MusicPlayerBar() {
             // Teléfono, como YouTube Music: deslizar la barra hacia abajo la cierra
             const st = barSwipeRef.current
             barSwipeRef.current = null
-            if (!st || isExpanded || floating || window.innerWidth >= 640) return
+            if (!st || isExpanded || floating || window.matchMedia('(min-width: 640px) and (min-height: 521px)').matches) return
             const t = e.changedTouches[0]
             const dy = t.clientY - st.y
             if (dy > 45 && Math.abs(t.clientX - st.x) < dy * 0.6) dismiss()
           }}
+          data-mini-bar=""
           className="relative bg-surface-1/[0.98] sm:bg-surface-1/90 sm:backdrop-blur-xl sm:backdrop-saturate-[1.8] shadow-rim border-t border-white/10 flex flex-wrap items-center"
         >
 

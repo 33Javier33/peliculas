@@ -29,7 +29,7 @@ const LINKS = [
 function useDesktop() {
   const [desk, setDesk] = useState(false)
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1024px)')
+    const mq = window.matchMedia('(min-width: 1024px) and (min-height: 521px)')
     const on = () => setDesk(mq.matches)
     on()
     mq.addEventListener('change', on)

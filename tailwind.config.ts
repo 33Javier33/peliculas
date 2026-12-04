@@ -10,6 +10,15 @@ const config: Config = {
     './app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
   theme: {
+    // Tamaños de pantalla: un teléfono acostado (ancho pero bajo, como YouTube Music) sigue con el
+    // diseño de teléfono (barra de abajo, reproductor de teléfono); antes pasaba al de computador
+    screens: {
+      sm: { raw: '(min-width: 640px) and (min-height: 521px)' },
+      md: { raw: '(min-width: 768px) and (min-height: 521px)' },
+      lg: { raw: '(min-width: 1024px) and (min-height: 521px)' },
+      xl: { raw: '(min-width: 1280px) and (min-height: 521px)' },
+      '2xl': { raw: '(min-width: 1536px) and (min-height: 521px)' },
+    },
     extend: {
       // Colores por variables (globals.css): PulsoMusic puede tener su propia paleta
       colors: {
