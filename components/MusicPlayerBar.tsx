@@ -2827,6 +2827,11 @@ export default function MusicPlayerBar() {
   }, [canCast])
   // Video flotante agrandado (diseño Spotify acostado)
   const [floatBig, setFloatBig] = useState(false)
+  // (el menú del diseño Spotify acostado se compacta mientras el video flota)
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-float', inline?.place === 'float')
+    return () => document.documentElement.removeAttribute('data-float')
+  }, [inline?.place])
   const watchingVideoRef = useRef<() => boolean>(() => false)
   watchingVideoRef.current = () => !!inlineRef.current || (asVideo && !useAudio)
   const [tvNotice, setTvNotice] = useState<string | null>(null)

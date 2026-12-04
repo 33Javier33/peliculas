@@ -737,3 +737,13 @@ html[data-theme] .cpn-play:not(.cpn-play-main):hover svg {
     width: min(62vw, 560px, calc((100vh - 148px) * 16 / 9)) !important;
   }
 }
+
+/* Diseño Spotify acostado con el video flotando: el menú pasa a una fila de íconos arriba del video */
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-land='spotify'][data-float] [data-side-full] {
+    display: none !important;
+  }
+  html[data-land='spotify'][data-float] [data-side-compact] {
+    display: grid !important;
+  }
+}

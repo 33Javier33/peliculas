@@ -48,7 +48,25 @@ function Sidebar() {
   return (
     <aside className="fixed left-0 top-0 bottom-0 z-[79] w-60 bg-black border-r border-white/8 flex flex-col pt-[max(env(safe-area-inset-top),8px)]" aria-label="Menú">
       <p className="px-5 pt-2 pb-3 text-white font-black font-display text-lg truncate">{appBrand()}</p>
-      <nav className="px-2 flex flex-col gap-0.5">
+      {/* Con el video flotando sobre el reproductor del menú: el menú en una fila de íconos (cabe
+          completo arriba del video y se puede seguir navegando) */}
+      <nav data-side-compact className="hidden px-1 grid-cols-5 gap-0.5">
+        {list.map(({ href, label, Icon }) => {
+          const active = isActive(pathname, href)
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? 'page' : undefined}
+              className={`flex flex-col items-center gap-1 rounded-lg py-2 text-[10px] font-semibold ${active ? 'text-white bg-white/10' : 'text-slate-400'}`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate max-w-full">{label}</span>
+            </Link>
+          )
+        })}
+      </nav>
+      <nav data-side-full className="px-2 flex flex-col gap-0.5 overflow-y-auto">
         {list.map(({ href, label, Icon }) => {
           const active = isActive(pathname, href)
           return (
