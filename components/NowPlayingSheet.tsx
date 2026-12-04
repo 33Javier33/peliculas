@@ -168,6 +168,26 @@ export default function NowPlayingSheet({
   const trackLiked = useTrackLiked(video)
   // Teléfono acostado: carátula o video a pantalla completa con los controles encima (YouTube Music)
   const L = usePhoneLandscape()
+  // Acostado: los controles se esconden solos a los 3,5 s mientras suena (para ver la imagen) y
+  // aparecen al tocar la pantalla; tocar de nuevo los esconde
+  const [ctl, setCtl] = useState(true)
+  const ctlTimer = useRef<ReturnType<typeof setTimeout>>()
+  const pokeCtl = () => {
+    setCtl(true)
+    clearTimeout(ctlTimer.current)
+    if (L && useMusicStore.getState().isPlaying) ctlTimer.current = setTimeout(() => setCtl(false), 3500)
+  }
+  const isPlayingNow = useMusicStore((s) => s.isPlaying)
+  useEffect(() => {
+    if (!L || !open) {
+      clearTimeout(ctlTimer.current)
+      setCtl(true)
+      return
+    }
+    pokeCtl()
+    return () => clearTimeout(ctlTimer.current)
+  }, [L, open, isPlayingNow]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fade = L ? `transition-opacity duration-300 ${ctl ? 'opacity-100' : 'opacity-0 pointer-events-none'}` : ''
   const { favoriteRadios, toggleFavoriteRadio } = useLiveStore()
   const [dragValue, setDragValue] = useState<number | null>(null)
   // La barra no puede quedar "agarrada": se suelta al cambiar de canción, al cerrar y, por si el
@@ -286,7 +306,7 @@ export default function NowPlayingSheet({
       )}
 
       {/* Cerrar: flotante, siempre a la vista aunque se baje hasta los comentarios */}
-      <div className="absolute inset-x-0 top-0 z-20 pointer-events-none">
+      <div className={`absolute inset-x-0 top-0 z-20 pointer-events-none ${fade}`}>
         <div className={L ? 'px-6 pt-2' : 'max-w-md mx-auto px-5 pt-[max(env(safe-area-inset-top),12px)] py-2'}>
           <button
             onClick={onClose}
@@ -302,9 +322,17 @@ export default function NowPlayingSheet({
             Sobre el artista y los comentarios van en una ventana aparte */}
         <div className={L ? 'relative h-full flex flex-col px-6 pt-2 pb-3' : 'max-w-md mx-auto h-full min-h-[560px] flex flex-col px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),12px)]'}>
           {/* Acostado: oscurecido arriba y abajo para que se lean los controles sobre la imagen */}
-          {L && <div className="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-black/70 via-black/25 to-black/80" aria-hidden />}
+          {L && <div className={`absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-black/70 via-black/25 to-black/80 ${fade}`} aria-hidden />}
+          {/* Acostado: tocar la imagen muestra u oculta los controles */}
+          {L && (
+            <button
+              className="absolute inset-0 z-[5] cursor-default"
+              aria-label={ctl ? 'Ocultar controles' : 'Mostrar controles'}
+              onClick={() => (ctl ? (clearTimeout(ctlTimer.current), setCtl(false)) : pokeCtl())}
+            />
+          )}
           {/* Barra superior como en YouTube Music: cerrar (flota encima), canción o video, TV y más */}
-          <div className={`flex items-center justify-between gap-2 py-2 ${L ? 'relative z-10 order-0' : ''}`}>
+          <div onPointerDown={() => L && pokeCtl()} className={`flex items-center justify-between gap-2 py-2 ${L ? `relative z-10 order-0 ${fade}` : ''}`}>
             <span className="w-11 h-11 shrink-0" aria-hidden />
             {onWatchVideo || videoOn ? (
               <div className="flex p-1 rounded-full bg-white/10" role="tablist" aria-label="Canción o video">
@@ -419,7 +447,7 @@ export default function NowPlayingSheet({
           </div>
 
           {/* Título (la flecha abre «Sobre la canción y el artista») */}
-          <div className={`min-w-0 ${L ? 'relative z-10 order-1 -mt-1 max-w-[60%]' : ''}`}>
+          <div className={`min-w-0 ${L ? `relative z-10 order-1 -mt-1 max-w-[60%] ${fade}` : ''}`}>
             {video.archiveRadio && (
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-violet-300">
                 {video.fromLibrary ? '♥ De tu biblioteca · ' : ''}Radio de Internet Archive
@@ -437,7 +465,7 @@ export default function NowPlayingSheet({
           </div>
 
           {/* Fila de botones como en YouTube Music (se desliza hacia el lado) */}
-          <div className={`flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${L ? 'relative z-10 order-5 mt-2 -mx-6 px-6' : 'mt-3 -mx-5 px-5'}`}>
+          <div onPointerDown={() => L && pokeCtl()} className={`flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${L ? `relative z-10 order-5 mt-2 -mx-6 px-6 ${fade}` : 'mt-3 -mx-5 px-5'}`}>
             {isLive ? (
               <button onClick={() => toggleFavoriteRadio(video)} className={chip} aria-pressed={isSaved}>
                 <Heart className={`w-5 h-5 ${isSaved ? 'fill-violet-300 text-violet-300' : ''}`} /> {isSaved ? 'Favorita' : 'Agregar a favoritas'}
@@ -495,14 +523,14 @@ export default function NowPlayingSheet({
 
           {/* Progreso (las radios en vivo no tienen duración) */}
           {isLive ? (
-            <div className={`mt-3 h-[52px] flex flex-col justify-center ${L ? 'relative z-10 order-4' : ''}`}>
+            <div className={`mt-3 h-[52px] flex flex-col justify-center ${L ? `relative z-10 order-4 ${fade}` : ''}`}>
               <div className="h-1 rounded-full bg-gradient-to-r from-emerald-500 via-violet-500 to-purple-500" />
               <p className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-[0.08em] font-display mt-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Transmisión en vivo
               </p>
             </div>
           ) : (
-          <div className={L ? 'relative z-10 order-4' : 'mt-4'}>
+          <div onPointerDown={() => L && pokeCtl()} className={L ? `relative z-10 order-4 ${fade}` : 'mt-4'}>
             <div className="relative h-6 flex items-center group">
               <div className="absolute inset-x-0 h-1 group-active:h-1.5 rounded-full bg-white/12 overflow-hidden transition-all">
                 <div
@@ -542,7 +570,7 @@ export default function NowPlayingSheet({
           )}
 
           {/* Controles */}
-          <div className={L ? 'relative z-10 order-2 flex-1 flex items-center justify-center gap-6' : 'flex items-center justify-between mt-2'}>
+          <div onPointerDown={() => L && pokeCtl()} className={L ? `relative z-[6] order-2 flex-1 flex items-center justify-center gap-6 pointer-events-none ${ctl ? '[&>*]:pointer-events-auto' : ''} ${fade}` : 'flex items-center justify-between mt-2'}>
             <button onClick={toggleShuffle} className={sideBtn(shuffle)} aria-label="Mezclar" aria-pressed={shuffle}>
               <Shuffle className="w-6 h-6" />
               {shuffle && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-current" />}
