@@ -31,6 +31,10 @@ export interface MusicVideo {
   archiveRadio?: string
   // Canción de tu biblioteca que la radio sumó (por su género)
   fromLibrary?: boolean
+  // Video abierto desde PulsoTube (cualquier video de YouTube): su «me gusta» va a Videos que me
+  // gustan, salvo que sea música (categoría Música de YouTube o un video musical evidente)
+  tube?: boolean
+  music?: boolean
 }
 
 export interface MusicSearchResult {

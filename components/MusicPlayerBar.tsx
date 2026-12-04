@@ -1,4 +1,5 @@
 'use client'
+import { useTrackLiked } from '@/lib/track-liked'
 import SwipeRow from '@/components/SwipeRow'
 import { askAccount, countPlay, gateBlocks, isLimited, LIMITS } from '@/lib/account-gate'
 import { appBrand } from '@/lib/app-flavor'
@@ -1668,9 +1669,8 @@ export default function MusicPlayerBar() {
 
   // Radio en vivo: el corazón guarda la emisora en "Mis radios favoritas"
   const { favoriteRadios, toggleFavoriteRadio } = useLiveStore()
-  const isCurrentSaved = currentVideo
-    ? (isLive ? favoriteRadios : saved).some((t) => t.id === currentVideo.id)
-    : false
+  const trackLiked = useTrackLiked(currentVideo)
+  const isCurrentSaved = currentVideo ? (isLive ? favoriteRadios.some((t) => t.id === currentVideo.id) : trackLiked) : false
   const hasResumedRef = useRef(false)
 
   // ===== Cambio de salida de sonido (Bluetooth, audífonos, parlante del teléfono) =====

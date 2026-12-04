@@ -1,4 +1,5 @@
 'use client'
+import { useTrackLiked } from '@/lib/track-liked'
 import { appBrand } from '@/lib/app-flavor'
 
 
@@ -162,6 +163,8 @@ export default function NowPlayingSheet({
     }))
   )
   const video = queue[currentIndex]
+  // (antes de cualquier return: es un hook)
+  const trackLiked = useTrackLiked(video)
   const { favoriteRadios, toggleFavoriteRadio } = useLiveStore()
   const [dragValue, setDragValue] = useState<number | null>(null)
   // La barra no puede quedar "agarrada": se suelta al cambiar de canción, al cerrar y, por si el
@@ -230,7 +233,7 @@ export default function NowPlayingSheet({
   if (!video) return null
 
   const isLive = !!video.streamUrl
-  const isSaved = (isLive ? favoriteRadios : saved).some((t) => t.id === video.id)
+  const isSaved = isLive ? favoriteRadios.some((t) => t.id === video.id) : trackLiked
   const artist = isLive ? video.channelTitle : parseTrackMeta(video).artist || video.channelTitle
   // "Artista - Canción" → título solo con la canción (las radios conservan su nombre)
   const songTitle = isLive ? video.title : video.title.replace(/^[^-–]+[-–]\s*/, '') || video.title

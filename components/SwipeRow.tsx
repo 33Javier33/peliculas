@@ -1,5 +1,6 @@
 'use client'
 
+import { useTrackLiked } from '@/lib/track-liked'
 import { useEffect, useRef, useState } from 'react'
 import { Trash2, Heart, ListPlus, Check } from 'lucide-react'
 import { useMusicStore } from '@/store/musicStore'
@@ -36,7 +37,7 @@ export default function SwipeRow({
   className?: string
   children: React.ReactNode
 }) {
-  const saved = useMusicStore((s) => s.saved.some((t) => t.id === track.id))
+  const saved = useTrackLiked(track)
   const n = (onRemove ? 1 : 0) + (save ? 1 : 0) + (queue ? 1 : 0)
   const width = n * BTN
   const [x, setX] = useState(0)

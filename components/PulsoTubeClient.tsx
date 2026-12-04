@@ -167,7 +167,7 @@ export default function PulsoTubeClient() {
     // App de Android: el reproductor de la app (video pegado al sonido, calidad, TV, letra,
     // comentarios, sin cortes al bloquear) con la lista para seguir con el siguiente
     const l = from && from.some((x) => x.id === v.id) ? from : [v, ...list.filter((x) => x.id !== v.id)]
-    if (playVideoSynced(l, Math.max(0, l.findIndex((x) => x.id === v.id)))) return
+    if (playVideoSynced(l, Math.max(0, l.findIndex((x) => x.id === v.id)), { tube: true })) return
     setPlaying(v)
   }
 

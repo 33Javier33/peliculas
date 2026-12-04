@@ -1,5 +1,6 @@
 'use client'
 
+import { useTrackLiked } from '@/lib/track-liked'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Maximize2, Minimize2, PictureInPicture2, X, Settings2, Check, Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, ThumbsUp, Cast } from 'lucide-react'
 import { useMusicStore } from '@/store/musicStore'
@@ -234,7 +235,7 @@ function FullscreenControls({ onExit }: { onExit: () => void }) {
   const hideRef = useRef<ReturnType<typeof setTimeout>>()
   const video = useMusicStore((s) => s.queue[s.currentIndex])
   const isPlaying = useMusicStore((s) => s.isPlaying)
-  const liked = useMusicStore((s) => !!video && s.saved.some((t) => t.id === video.id))
+  const liked = useTrackLiked(video)
   const poke = () => {
     setShown(true)
     clearTimeout(hideRef.current)

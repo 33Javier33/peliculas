@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { useVideoStore } from '@/store/videoStore'
+import { isMusicTrack } from '@/lib/tube-music'
 import { gateBlocks, LIMITS } from '@/lib/account-gate'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 import { decodeEntities, type MusicVideo } from '@/lib/youtube-music'
@@ -485,6 +487,11 @@ export const useMusicStore = create<MusicStore>()(
       },
 
       toggleSaved: (video) => {
+        // Video de PulsoTube que no es música: a «Videos que me gustan» (no se mezcla con tus canciones)
+        if (video.tube && !isMusicTrack(video)) {
+          useVideoStore.getState().toggle('liked', { id: video.id, title: video.title, channelTitle: video.channelTitle, thumbnail: video.thumbnail })
+          return
+        }
         const { saved } = get()
         if (saved.some((t) => t.id === video.id)) {
           set({ saved: saved.filter((t) => t.id !== video.id) })
