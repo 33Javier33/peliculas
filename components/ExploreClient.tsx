@@ -1,5 +1,7 @@
 'use client'
 
+import { useFollowStore } from '@/store/followStore'
+import { useArtistsForYou } from '@/lib/artists-for-you'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Compass, Radio } from 'lucide-react'
@@ -18,6 +20,8 @@ export default function ExploreClient() {
   const [local, setLocal] = useState<{ name: string; pl: DzPlaylist | null; tracks: DzTrack[] } | null>(null)
   const [sheet, setSheet] = useState<'world' | 'local' | null>(null)
   const [mixLoading, setMixLoading] = useState<number | null>(null)
+  const follows = useFollowStore((s) => s.artists)
+  const forYou = useArtistsForYou()
 
   useEffect(() => {
     dz<typeof chart>('chart/0?limit=50').then(setChart)
@@ -95,7 +99,21 @@ export default function ExploreClient() {
         )}
 
         <Section title="Álbumes del momento">{chart === null ? <Loading /> : <AlbumRow albums={chart?.albums?.data ?? []} />}</Section>
-        <Section title="Artistas del momento">{chart === null ? <Loading /> : <ArtistRow artists={chart?.artists?.data ?? []} />}</Section>
+        {/* Artistas según tus gustos (los que sigues y parecidos a ellos y a tus Me gusta) */}
+        {follows.length > 0 && (
+          <Section title="Artistas que sigues">
+            <ArtistRow artists={follows.map((a) => ({ id: a.id, name: a.name, picture_medium: a.picture }))} />
+          </Section>
+        )}
+        {forYou.seeds.length > 0 ? (
+          <Section title="Artistas para ti" sub={`Parecidos a ${forYou.seeds.slice(0, 3).join(', ')}${forYou.seeds.length > 3 ? ' y otros que te gustan' : ''}`}>
+            {forYou.artists === null ? <Loading /> : forYou.artists.length ? <ArtistRow artists={forYou.artists.map((a) => ({ id: a.id, name: a.name, picture_medium: a.picture }))} /> : <p className="text-slate-500 text-sm">Sigue artistas o dale Me gusta a canciones para ver recomendaciones.</p>}
+          </Section>
+        ) : (
+          <Section title="Artistas del momento" sub="Sigue artistas o dale Me gusta a canciones y aquí verás los parecidos a tus gustos">
+            {chart === null ? <Loading /> : <ArtistRow artists={chart?.artists?.data ?? []} />}
+          </Section>
+        )}
         <Section title="Playlists destacadas" sub="Elegidas por Deezer">{chart === null ? <Loading /> : <PlaylistRow playlists={chart?.playlists?.data ?? []} />}</Section>
 
         <Section title="Géneros">

@@ -1,8 +1,10 @@
 'use client'
 
+import HideOptions from '@/components/HideOptions'
+import { useYtDetails, views } from '@/lib/yt-details'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
-import { Search, MonitorPlay, Loader2, X } from 'lucide-react'
+import { Search, MonitorPlay, Loader2, X, MoreVertical } from 'lucide-react'
 import YoutubePlayer from '@/components/YoutubePlayer'
 import { playVideoSynced } from '@/lib/play-video-synced'
 import { cachedJson } from '@/lib/client-cache'
@@ -257,6 +259,9 @@ export default function PulsoTubeClient() {
 }
 
 function Grid({ title, subtitle, items, onPlay }: { title?: string; subtitle?: string; items: V[]; onPlay: (v: V) => void }) {
+  // Año, reproducciones y duración de cada video
+  const details = useYtDetails(items.map((v) => v.id))
+  const [menu, setMenu] = useState<V | null>(null)
   return (
     <section className="mt-8">
       {title && (
@@ -266,16 +271,42 @@ function Grid({ title, subtitle, items, onPlay }: { title?: string; subtitle?: s
         </div>
       )}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5">
-        {items.map((v) => (
-          <button key={v.id} onClick={() => onPlay(v)} className="group text-left min-w-0">
-            <div className="relative aspect-video rounded-xl overflow-hidden bg-surface-2">
-              <Image src={thumb(v.id)} alt="" fill sizes="(max-width: 640px) 50vw, 25vw" className="object-cover group-hover:scale-105 transition-transform duration-500" unoptimized />
+        {items.map((v) => {
+          const d = details.get(v.id)
+          return (
+            <div key={v.id} className="relative min-w-0">
+              <button onClick={() => onPlay(v)} className="group text-left min-w-0 w-full">
+                <div className="relative aspect-video rounded-xl overflow-hidden bg-surface-2">
+                  <Image src={thumb(v.id)} alt="" fill sizes="(max-width: 640px) 50vw, 25vw" className="object-cover group-hover:scale-105 transition-transform duration-500" unoptimized />
+                  {d?.duration && <span className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-semibold text-white tabular-nums">{d.duration}</span>}
+                </div>
+                <p className="mt-2 pr-7 text-sm font-semibold text-white line-clamp-2 leading-snug">{v.title}</p>
+                <p className="text-xs text-slate-400 truncate">{v.channel}</p>
+                {d && (d.views > 0 || d.year) && <p className="text-xs text-slate-500 truncate">{[d.views > 0 ? views(d.views) : '', d.year].filter(Boolean).join(' · ')}</p>}
+              </button>
+              <button
+                onClick={() => setMenu(v)}
+                className="absolute right-0 top-[calc(56.25%+4px)] w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white"
+                aria-label="Opciones: no me interesa o no recomendar este canal"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
             </div>
-            <p className="mt-2 text-sm font-semibold text-white line-clamp-2 leading-snug">{v.title}</p>
-            <p className="text-xs text-slate-500 truncate">{v.channel}</p>
-          </button>
-        ))}
+          )
+        })}
       </div>
+      {menu && (
+        <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label="Opciones del video">
+          <button className="absolute inset-0 bg-black/60" onClick={() => setMenu(null)} aria-label="Cerrar" />
+          <div className="relative w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-surface-1 border border-white/10 pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
+            <div className="px-5 pb-2">
+              <p className="text-white font-semibold line-clamp-2">{menu.title}</p>
+              <p className="text-slate-400 text-sm truncate">{menu.channel}</p>
+            </div>
+            <HideOptions track={{ id: menu.id, title: menu.title, channelTitle: menu.channel }} artist={menu.channel} kind="video" onDone={() => setMenu(null)} />
+          </div>
+        </div>
+      )}
     </section>
   )
 }
