@@ -43,6 +43,8 @@ import {
   Share2,
   Radio,
   Loader2,
+  Lock,
+  LockOpen,
   MoreVertical,
   SlidersHorizontal,
   Check,
@@ -188,7 +190,14 @@ export default function NowPlayingSheet({
     pokeCtl()
     return () => clearTimeout(ctlTimer.current)
   }, [L, open, isPlayingNow]) // eslint-disable-line react-hooks/exhaustive-deps
-  const fade = L ? `transition-opacity duration-300 ${ctl ? 'opacity-100' : 'opacity-0 pointer-events-none'}` : ''
+  const [locked, setLocked] = useState(false)
+  const [lockHint, setLockHint] = useState(false)
+  const lockHintTimer = useRef<ReturnType<typeof setTimeout>>()
+  // (al enderezar el teléfono o cerrar el reproductor se desbloquea)
+  useEffect(() => {
+    if (!L || !open) setLocked(false)
+  }, [L, open])
+  const fade = L ? `transition-opacity duration-300 ${ctl && !locked ? 'opacity-100' : 'opacity-0 pointer-events-none'}` : ''
   const { favoriteRadios, toggleFavoriteRadio } = useLiveStore()
   const [dragValue, setDragValue] = useState<number | null>(null)
   // La barra no puede quedar "agarrada": se suelta al cambiar de canción, al cerrar y, por si el
@@ -306,6 +315,35 @@ export default function NowPlayingSheet({
         </div>
       )}
 
+      {/* Pantalla bloqueada (acostado): los toques no hacen nada; al tocar aparece el candado */}
+      {L && locked && (
+        <div
+          className="absolute inset-0 z-[60]"
+          onClick={() => {
+            setLockHint(true)
+            clearTimeout(lockHintTimer.current)
+            lockHintTimer.current = setTimeout(() => setLockHint(false), 3000)
+          }}
+        >
+          {lockHint && (
+            <div className="absolute inset-x-0 top-6 flex flex-col items-center gap-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setLocked(false)
+                  setLockHint(false)
+                  pokeCtl()
+                }}
+                className="w-14 h-14 rounded-full bg-white/90 text-black flex items-center justify-center shadow-lg"
+                aria-label="Desbloquear la pantalla"
+              >
+                <LockOpen className="w-7 h-7" />
+              </button>
+              <span className="text-white text-xs font-semibold bg-black/60 rounded-full px-3 py-1">Toca el candado para desbloquear</span>
+            </div>
+          )}
+        </div>
+      )}
       {/* Cerrar: flotante, siempre a la vista aunque se baje hasta los comentarios */}
       <div className={`absolute inset-x-0 top-0 z-20 pointer-events-none ${fade}`}>
         <div className={L ? 'px-6 pt-2' : 'max-w-md mx-auto px-5 pt-[max(env(safe-area-inset-top),12px)] py-2'}>
@@ -368,6 +406,20 @@ export default function NowPlayingSheet({
               </div>
             )}
             <div className="flex items-center shrink-0 -mr-2">
+              {/* Acostado: candado para que nada se presione sin querer */}
+              {L && (
+                <button
+                  onClick={() => {
+                    setLocked(true)
+                    clearTimeout(ctlTimer.current)
+                    setCtl(false)
+                  }}
+                  className="w-11 h-11 flex items-center justify-center text-white"
+                  aria-label="Bloquear la pantalla (para no tocar nada sin querer)"
+                >
+                  <Lock className="w-6 h-6" />
+                </button>
+              )}
               {onCast ? (
                 <button onClick={onCast} className={`w-11 h-11 flex items-center justify-center ${castDevice ? 'text-emerald-300' : 'text-white'}`} aria-label={castDevice ? `Sonando en ${castDevice}` : 'Escuchar en la TV'}>
                   <Cast className="w-6 h-6" />
