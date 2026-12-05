@@ -21,7 +21,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { readSession, writeSession, patchSession } from '@/lib/session-cache'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Search, X, Loader2, AlertCircle, Music2, Library, History, TvMinimalPlay, Radio as RadioIcon, Tv, ChevronLeft, ChevronRight, Play, MoreVertical } from 'lucide-react'
+import { Search, X, Loader2, AlertCircle, Music2, Library, History, TvMinimalPlay, Radio as RadioIcon, Tv, ChevronLeft, ChevronRight, Play, MoreVertical, Compass } from 'lucide-react'
 import MusicCard from '@/components/MusicCard'
 import { useSearchSuggestions, rememberSearch } from '@/components/SearchSuggestions'
 import { warmList, hoverWarm } from '@/lib/warm'
@@ -324,6 +324,9 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
           </span>
           <Link href={musicApp ? '/music/videos' : '/cine'} className={chipIdle}>
             <TvMinimalPlay className="w-4 h-4 text-violet-300" /> Videos
+          </Link>
+          <Link href="/music/explorar" className={chipIdle}>
+            <Compass className="w-4 h-4 text-violet-300" /> Explorar
           </Link>
           <Link href="/radio" className={chipIdle}>
             <RadioIcon className="w-4 h-4 text-emerald-400" /> Radio

@@ -54,6 +54,8 @@ export default function Header() {
     ['/search', 'Búsqueda'],
     ['/music/me-gusta', 'Tus me gusta'],
     ['/music/radio', 'Radio del artista'],
+    ['/music/explorar', 'Explorar'],
+    ['/music/deezer', 'Playlist'],
     ['/tube', 'PulsoTube'],
     ['/music/sobre', 'Sobre la canción'],
     ['/privacidad', 'Privacidad'],
