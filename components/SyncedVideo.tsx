@@ -2,7 +2,7 @@
 
 import { useTrackLiked } from '@/lib/track-liked'
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Maximize2, Minimize2, PictureInPicture2, X, Settings2, Check, Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, ThumbsUp, Cast } from 'lucide-react'
+import { Loader2, Maximize2, Minimize2, PictureInPicture2, X, Settings2, Check, Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, ThumbsUp, Cast, Lock, LockOpen } from 'lucide-react'
 import { useMusicStore } from '@/store/musicStore'
 import { getVideoQuality, setVideoQuality, phoneVideoHeight, qualityLabel, VIDEO_QUALITIES, QUALITY_EVENT, type VideoQuality } from '@/lib/video-quality'
 import { getNative } from '@/lib/native'
@@ -83,6 +83,7 @@ export default function SyncedVideo({
   // Pantalla completa: controles propios (barra de tiempo, play, siguiente, me gusta, TV…) que
   // aparecen al tocar y se esconden solos a los 3,5 s
   const [isFs, setIsFs] = useState(() => vfsWanted)
+  const [fsLocked, setFsLocked] = useState(false)
   useEffect(() => {
     // El video que entra (canción siguiente) sigue en pantalla completa si estaba puesta
     if (vfsWanted) setIsFs(true)
@@ -197,7 +198,7 @@ export default function SyncedVideo({
         </span>
       )}
       <video ref={ref} src={src} muted playsInline preload="auto" className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`} aria-label="Video de la canción" />
-      <div className={`absolute top-2 right-2 z-20 flex items-center gap-1.5 ${bare ? 'hidden' : ''}`}>
+      <div className={`absolute top-2 right-2 z-20 flex items-center gap-1.5 ${bare || (isFs && fsLocked) ? 'hidden' : ''}`}>
         <button
           onClick={() => setQOpen((o) => !o)}
           className="h-10 px-3 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-bold inline-flex items-center gap-1.5"
@@ -223,7 +224,7 @@ export default function SyncedVideo({
           </button>
         )}
       </div>
-      {isFs && <FullscreenControls onExit={fullscreen} />}
+      {isFs && <FullscreenControls onExit={fullscreen} onLock={setFsLocked} />}
       {qOpen && (
         <div className="absolute top-14 right-2 z-20 w-56 rounded-2xl bg-black/85 backdrop-blur-md border border-white/10 p-1.5 shadow-xl" role="menu" aria-label="Calidad del video">
           {VIDEO_QUALITIES.map((q) => (
@@ -260,11 +261,20 @@ const fmtT = (s: number) => {
 }
 
 /** Controles del video a pantalla completa (lo mismo que el reproductor) */
-function FullscreenControls({ onExit }: { onExit: () => void }) {
+function FullscreenControls({ onExit, onLock }: { onExit: () => void; onLock: (v: boolean) => void }) {
   const [shown, setShown] = useState(true)
   const [time, setTime] = useState({ t: 0, d: 0 })
   const [drag, setDrag] = useState<number | null>(null)
   const hideRef = useRef<ReturnType<typeof setTimeout>>()
+  // Candado: con la pantalla bloqueada los toques no hacen nada (nada se presiona sin querer); al
+  // tocar aparece solo el candado unos segundos para desbloquear
+  const [locked, setLocked] = useState(false)
+  const [lockHint, setLockHint] = useState(false)
+  useEffect(() => {
+    onLock(locked)
+    return () => onLock(false)
+  }, [locked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lockHintRef = useRef<ReturnType<typeof setTimeout>>()
   const video = useMusicStore((s) => s.queue[s.currentIndex])
   const isPlaying = useMusicStore((s) => s.isPlaying)
   const liked = useTrackLiked(video)
@@ -300,6 +310,35 @@ function FullscreenControls({ onExit }: { onExit: () => void }) {
   const title = video ? video.title.replace(/^[^-–]+[-–]\s*/, '') || video.title : ''
   const t = drag ?? time.t
   const btn = 'w-12 h-12 rounded-full flex items-center justify-center text-white active:bg-white/15'
+  if (locked)
+    return (
+      <div
+        className="absolute inset-0 z-[40]"
+        onClick={() => {
+          setLockHint(true)
+          clearTimeout(lockHintRef.current)
+          lockHintRef.current = setTimeout(() => setLockHint(false), 3000)
+        }}
+      >
+        {lockHint && (
+          <div className="absolute inset-x-0 top-6 flex flex-col items-center gap-2">
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                setLocked(false)
+                setLockHint(false)
+                poke()
+              }}
+              className="w-14 h-14 rounded-full bg-white/90 text-black flex items-center justify-center shadow-lg"
+              aria-label="Desbloquear la pantalla"
+            >
+              <LockOpen className="w-7 h-7" />
+            </button>
+            <span className="text-white text-xs font-semibold bg-black/60 rounded-full px-3 py-1">Toca el candado para desbloquear</span>
+          </div>
+        )}
+      </div>
+    )
   return (
     <div
       className={`absolute inset-0 z-[15] transition-opacity duration-200 ${shown ? 'opacity-100' : 'opacity-0'}`}
@@ -313,6 +352,16 @@ function FullscreenControls({ onExit }: { onExit: () => void }) {
           <div className="absolute top-0 inset-x-0 flex items-center gap-3 px-4 pt-3 pr-56" onClick={(e) => e.stopPropagation()}>
             <button onClick={act(onExit)} className={btn} aria-label="Salir de pantalla completa">
               <Minimize2 className="w-6 h-6" />
+            </button>
+            <button
+              onClick={act(() => {
+                setLocked(true)
+                setShown(false)
+              })}
+              className={btn}
+              aria-label="Bloquear la pantalla (para no tocar nada sin querer)"
+            >
+              <Lock className="w-6 h-6" />
             </button>
             <div className="min-w-0">
               <p className="text-white font-bold truncate">{title}</p>
