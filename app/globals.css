@@ -768,3 +768,46 @@ html.cpn-vfs *:has([data-synced-video][data-fs]) {
 html.cpn-vfs [data-synced-video][data-fs] video {
   object-fit: contain !important;
 }
+
+/* ===== Play y pausa: SIEMPRE blancos y rellenos (como YouTube Music), en todos los temas =====
+   (el color del tema queda para el resto de la app)
+   - Listas, tarjetas y barra de abajo: solo el triángulo blanco, sin círculo
+   - Reproductor grande: círculo gris translúcido con el ícono blanco */
+html svg.lucide-play,
+html svg.lucide-pause,
+html[data-theme] svg.lucide-play,
+html[data-theme] svg.lucide-pause {
+  fill: currentColor !important;
+}
+html .cpn-play:not(.cpn-play-main),
+html[data-theme] .cpn-play:not(.cpn-play-main),
+html .cpn-play:not(.cpn-play-main):hover,
+html[data-theme] .cpn-play:not(.cpn-play-main):hover {
+  color: #fff !important;
+}
+html .cpn-play:not(.cpn-play-main) svg,
+html[data-theme] .cpn-play:not(.cpn-play-main) svg,
+html .cpn-play:not(.cpn-play-main):hover svg,
+html[data-theme] .cpn-play:not(.cpn-play-main):hover svg {
+  color: #fff !important;
+  stroke: #fff !important;
+  fill: #fff !important;
+}
+html .cpn-play.cpn-play-main,
+html[data-theme] .cpn-play.cpn-play-main,
+html .cpn-play.cpn-play-main:hover,
+html[data-theme] .cpn-play.cpn-play-main:hover {
+  background: rgb(255 255 255 / 0.18) !important;
+  border: 0 !important;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35) !important;
+  color: #fff !important;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+html .cpn-play.cpn-play-main svg,
+html[data-theme] .cpn-play.cpn-play-main svg {
+  color: #fff !important;
+  stroke: #fff !important;
+  fill: #fff !important;
+  filter: none !important;
+}
