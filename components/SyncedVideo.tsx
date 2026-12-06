@@ -140,14 +140,19 @@ export default function SyncedVideo({
     const onOffset = () => (lag = videoLag())
     window.addEventListener(AV_EVENT, onOffset)
     // Cuánto tarda la imagen en reaparecer tras un salto (cargar y decodificar desde el cuadro
-    // clave): se mide en cada salto y el siguiente salta eso más adelante, para caer justo
-    let lead = 0.35
+    // clave): se mide en cada salto y el siguiente salta eso más adelante, para caer justo. Con tope
+    // de 1 s y cambiando de a poco (antes podía llegar a 2 s y, con el video ya cargado, la imagen
+    // caía ADELANTADA a la música)
+    let lead = 0.3
     let measureAfterSeek = false
+    // Imagen adelantada: se congela hasta que la música la alcanza (nunca queda por delante)
+    let holding = false
     const tick = setInterval(() => {
       const a = audioEl()
       if (!a || v.readyState < 1) return
       // Escondida (bloqueo, otra app) o canción en pausa: la imagen se detiene; el sonido sigue igual
       if (document.visibilityState === 'hidden' || a.paused) {
+        holding = false
         if (!v.paused) v.pause()
         return
       }
@@ -157,12 +162,32 @@ export default function SyncedVideo({
       const target = Math.max(0, a.currentTime - lag)
       const d = v.currentTime - target
       const ad = Math.abs(d)
-      if (measureAfterSeek && v.readyState >= 3 && !v.paused) {
-        // Lo que quedó corrido tras el salto corrige cuánto adelantar el próximo
-        measureAfterSeek = false
-        lead = Math.min(2, Math.max(0, lead - d))
+      if (holding) {
+        // La música llegó al cuadro congelado: sigue desde ahí, exacta
+        if (d <= 0.02 || d > 4) {
+          holding = false
+          v.playbackRate = 1
+          if (d > 4) {
+            try {
+              v.currentTime = target
+            } catch {}
+          }
+          v.play()?.catch?.(() => {})
+        }
+        return
       }
-      if (ad > 0.35 || v.paused) {
+      if (measureAfterSeek && v.readyState >= 3 && !v.paused) {
+        // Lo que quedó corrido tras el salto corrige (de a poco) cuánto adelantar el próximo
+        measureAfterSeek = false
+        lead = Math.min(1, Math.max(0, lead - d * 0.6))
+      }
+      // Adelantada (hasta 4 s): se congela la imagen en vez de saltar
+      if (d > 0.25 && d <= 4 && !v.paused) {
+        holding = true
+        v.pause()
+        return
+      }
+      if (d < -0.35 || ad > 4 || v.paused) {
         try {
           v.currentTime = Math.max(0, target + lead)
         } catch {}
