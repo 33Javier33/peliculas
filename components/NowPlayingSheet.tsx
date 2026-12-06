@@ -20,6 +20,8 @@ import { usePlaylistStore } from '@/store/playlistStore'
 import { useYtSocial, compactNum } from '@/lib/yt-social'
 import { usePhoneLandscape } from '@/lib/use-phone-landscape'
 import QualityChip from '@/components/QualityChip'
+import SectionSheet from '@/components/SectionSheet'
+import { useChapters, chapterAt, fmtTime } from '@/lib/chapters'
 import SongAboutCard from '@/components/SongAboutCard'
 import { useSwipeDown } from '@/lib/use-swipe-down'
 import SheetHandle from '@/components/SheetHandle'
@@ -169,6 +171,9 @@ export default function NowPlayingSheet({
   const video = queue[currentIndex]
   // (antes de cualquier return: es un hook)
   const trackLiked = useTrackLiked(video)
+  // Capítulos del video (conciertos y videos largos): la lista de canciones con su minuto
+  const chapters = useChapters(video && !video.streamUrl ? ytIdOf(video) : null, duration)
+  const [chaptersOpen, setChaptersOpen] = useState(false)
   // Teléfono acostado: carátula o video a pantalla completa con los controles encima (YouTube Music)
   const L = usePhoneLandscape()
   // Acostado: los controles se esconden solos a los 3,5 s mientras suena (para ver la imagen) y
@@ -576,6 +581,29 @@ export default function NowPlayingSheet({
             )}
           </div>
 
+          {/* Canción del concierto que suena (capítulos del video): anterior, siguiente y la lista */}
+          {!isLive && chapters.length > 0 && duration > 0 && (() => {
+            const ci = chapterAt(chapters, elapsed)
+            const cur = chapters[Math.max(0, ci)]
+            const go = (i: number) => chapters[i] && onSeek(Math.min(0.999, chapters[i].start / duration))
+            return (
+              <div onPointerDown={() => L && pokeCtl()} className={`mt-3 flex items-center gap-1 rounded-2xl bg-white/[0.06] border border-white/8 pl-1 pr-1 ${L ? `relative z-10 order-3 ${fade}` : ''}`}>
+                <button onClick={() => go(ci <= 0 ? 0 : elapsed - chapters[ci].start > 3 ? ci : ci - 1)} className="w-10 h-10 shrink-0 flex items-center justify-center text-white" aria-label="Canción anterior del video">
+                  <SkipBack className="w-4 h-4 fill-white" />
+                </button>
+                <button onClick={() => setChaptersOpen(true)} className="min-w-0 flex-1 text-left py-1.5" aria-label="Ver las canciones del video">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                    Canción {Math.max(1, ci + 1)} de {chapters.length} · ver todas
+                  </span>
+                  <span className="block text-white text-sm font-semibold truncate">{cur?.title}</span>
+                </button>
+                <button onClick={() => go(ci + 1)} disabled={ci >= chapters.length - 1} className="w-10 h-10 shrink-0 flex items-center justify-center text-white disabled:opacity-30" aria-label="Siguiente canción del video">
+                  <SkipForward className="w-4 h-4 fill-white" />
+                </button>
+              </div>
+            )
+          })()}
+
           {/* Progreso (las radios en vivo no tienen duración) */}
           {isLive ? (
             <div className={`mt-3 h-[52px] flex flex-col justify-center ${L ? `relative z-10 order-4 ${fade}` : ''}`}>
@@ -593,6 +621,11 @@ export default function NowPlayingSheet({
                   style={{ width: `${value * 100}%` }}
                 />
               </div>
+              {/* Dónde empieza cada canción del video */}
+              {duration > 0 &&
+                chapters.slice(1).map((c) => (
+                  <span key={c.start} className="absolute top-1/2 -translate-y-1/2 w-[3px] h-2.5 rounded-full bg-obsidian/90 pointer-events-none" style={{ left: `calc(${(c.start / duration) * 100}% - 1px)` }} aria-hidden />
+                ))}
               <div
                 className="absolute w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_12px_rgb(var(--acc-500)_/_0.9)] pointer-events-none"
                 style={{ left: `calc(${value * 100}% - 7px)` }}
@@ -769,6 +802,30 @@ export default function NowPlayingSheet({
             setInfoOpen(true)
           }}
         />
+      )}
+      {chaptersOpen && chapters.length > 0 && (
+        <SectionSheet title="Canciones del video" subtitle={`${chapters.length} canciones · toca una para ir ahí`} onClose={() => setChaptersOpen(false)}>
+          <ol className="divide-y divide-white/5">
+            {chapters.map((c, i) => {
+              const on = i === chapterAt(chapters, elapsed)
+              return (
+                <li key={c.start}>
+                  <button
+                    onClick={() => {
+                      if (duration > 0) onSeek(Math.min(0.999, c.start / duration))
+                      setChaptersOpen(false)
+                    }}
+                    className="w-full flex items-center gap-3 py-2.5 text-left"
+                  >
+                    <span className={`w-6 text-right text-sm tabular-nums ${on ? 'text-violet-300 font-bold' : 'text-slate-500'}`}>{i + 1}</span>
+                    <span className={`min-w-0 flex-1 truncate text-[15px] ${on ? 'text-violet-300 font-semibold' : 'text-white'}`}>{c.title}</span>
+                    <span className="text-slate-400 text-xs tabular-nums">{fmtTime(c.start)}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        </SectionSheet>
       )}
       {lyricsOpen && !isLive && <LyricsSheet artist={artist} title={songTitle} onClose={() => setLyricsOpen(false)} />}
       {menuOpen && !isLive && (

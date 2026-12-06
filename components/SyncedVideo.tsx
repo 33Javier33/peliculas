@@ -1,5 +1,7 @@
 'use client'
 
+import { useChapters, chapterAt } from '@/lib/chapters'
+import { ytIdOf } from '@/lib/pip'
 import SyncNudge from '@/components/SyncNudge'
 import { useTrackLiked } from '@/lib/track-liked'
 import { useEffect, useRef, useState } from 'react'
@@ -305,6 +307,8 @@ function FullscreenControls({ onExit, onLock }: { onExit: () => void; onLock: (v
   const video = useMusicStore((s) => s.queue[s.currentIndex])
   const isPlaying = useMusicStore((s) => s.isPlaying)
   const liked = useTrackLiked(video)
+  // Capítulos (conciertos): qué canción suena y saltar a la siguiente
+  const chapters = useChapters(video && !video.streamUrl ? ytIdOf(video) : null, time.d)
   const poke = () => {
     setShown(true)
     clearTimeout(hideRef.current)
@@ -392,7 +396,12 @@ function FullscreenControls({ onExit, onLock }: { onExit: () => void; onLock: (v
             </button>
             <div className="min-w-0">
               <p className="text-white font-bold truncate">{title}</p>
-              <p className="text-white/70 text-sm truncate">{video?.channelTitle}</p>
+              <p className="text-white/70 text-sm truncate">
+                {(() => {
+                  const ci = chapterAt(chapters, time.t)
+                  return chapters.length && ci >= 0 ? `Canción ${ci + 1} de ${chapters.length} · ${chapters[ci].title}` : video?.channelTitle
+                })()}
+              </p>
             </div>
           </div>
           {/* Centro: anterior, −10 s, play/pausa, +10 s, siguiente */}
@@ -401,6 +410,19 @@ function FullscreenControls({ onExit, onLock }: { onExit: () => void; onLock: (v
               <button onClick={act(() => st().playPrev())} className={btn} aria-label="Anterior">
                 <SkipBack className="w-7 h-7 fill-white" />
               </button>
+              {chapters.length > 0 && (
+                <button
+                  onClick={act(() => {
+                    const ci = chapterAt(chapters, time.t)
+                    const i = ci <= 0 ? 0 : time.t - chapters[ci].start > 3 ? ci : ci - 1
+                    seek(chapters[i].start)
+                  })}
+                  className="h-10 px-3 rounded-full bg-white/15 text-white text-xs font-bold"
+                  aria-label="Canción anterior del video"
+                >
+                  ⏮ Canción
+                </button>
+              )}
               <button onClick={act(() => seek(time.t - 10))} className={btn} aria-label="Retroceder 10 segundos">
                 <RotateCcw className="w-7 h-7" />
               </button>
@@ -410,6 +432,11 @@ function FullscreenControls({ onExit, onLock }: { onExit: () => void; onLock: (v
               <button onClick={act(() => seek(time.t + 10))} className={btn} aria-label="Adelantar 10 segundos">
                 <RotateCw className="w-7 h-7" />
               </button>
+              {chapters.length > 0 && chapterAt(chapters, time.t) < chapters.length - 1 && (
+                <button onClick={act(() => seek(chapters[chapterAt(chapters, time.t) + 1].start))} className="h-10 px-3 rounded-full bg-white/15 text-white text-xs font-bold" aria-label="Siguiente canción del video">
+                  Canción ⏭
+                </button>
+              )}
               <button onClick={act(() => st().playNext())} className={btn} aria-label="Siguiente">
                 <SkipForward className="w-7 h-7 fill-white" />
               </button>
