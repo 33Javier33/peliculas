@@ -38,8 +38,21 @@ export function audioLatency(): number {
   return autoLatency
 }
 
+// El ajuste a mano era de cuando la app descontaba sola el retraso del audio. Desde que eso se
+// quitó, un ajuste guardado de esa época deja la imagen corrida (adelantada si se había ajustado
+// para «adelantarla»): se borra una vez y la sincronía vuelve a ser automática
+const RESET_KEY = 'cpn-av-offset-reset'
+function resetOldOffset() {
+  try {
+    if (localStorage.getItem(RESET_KEY) === '2') return
+    localStorage.removeItem(KEY)
+    localStorage.setItem(RESET_KEY, '2')
+  } catch {}
+}
+
 /** Ajuste de la persona (milisegundos; + = la imagen va más atrasada) */
 export function userOffsetMs(): number {
+  resetOldOffset()
   try {
     const n = Number(localStorage.getItem(KEY))
     return isFinite(n) ? Math.max(-1000, Math.min(1000, n)) : 0
@@ -49,6 +62,7 @@ export function userOffsetMs(): number {
 }
 
 export function setUserOffsetMs(ms: number) {
+  resetOldOffset()
   try {
     localStorage.setItem(KEY, String(Math.round(Math.max(-1000, Math.min(1000, ms)))))
   } catch {}
