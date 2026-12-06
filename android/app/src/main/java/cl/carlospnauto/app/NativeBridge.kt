@@ -143,6 +143,10 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface
     fun prefetch(id: String) = AudioServer.prefetch(id)
 
+    /** Dejar lista la imagen de un video (información y comienzo) hasta [maxH] de alto */
+    @JavascriptInterface
+    fun prefetchVideo(id: String, maxH: Int) = AudioServer.prefetchVideo(id, maxH)
+
     /** Preparar la siguiente canción de un disco de archive.org */
     @JavascriptInterface
     fun prefetchFile(url: String) = AudioServer.prefetchFile(url)

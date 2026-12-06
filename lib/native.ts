@@ -114,6 +114,18 @@ export function nativePrefetchLater(videoId: string): boolean {
   }
 }
 
+/** Dejar lista la imagen de un video (APK nuevas): aparece al instante al tocar «Video» */
+export function nativePrefetchVideo(videoId: string, maxH: number): boolean {
+  const n = getNative() as (CPNNativeBridge & { prefetchVideo?(id: string, h: number): void }) | null
+  if (!n?.prefetchVideo || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return false
+  try {
+    n.prefetchVideo(videoId, maxH)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function nativePrefetch(videoId: string): boolean {
   const n = getNative() as (CPNNativeBridge & { prefetch?(id: string): void }) | null
   if (!n?.prefetch) return false

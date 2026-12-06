@@ -283,6 +283,25 @@ object AudioServer {
     // sonar, se le sube la prioridad a esa búsqueda (antes, la canción esperaba a la búsqueda lenta)
     private val resolvingTid = ConcurrentHashMap<String, Int>()
 
+    // Información del video (lo más lento: descifrar YouTube). Se pide UNA vez por video y la usan
+    // el audio, la imagen del teléfono y la TV (antes cada uno la volvía a pedir: la imagen del video
+    // tardaba mucho en aparecer)
+    private val infoCache = ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
+    private const val INFO_TTL = 2L * 60 * 60 * 1000
+
+    private fun streamInfo(id: String, fresh: Boolean = false): StreamInfo {
+        val now = System.currentTimeMillis()
+        infoCache[id]?.let { if (!fresh && now - it.second < INFO_TTL) return it.first }
+        val lock = locks.getOrPut("i:$id") { Any() }
+        synchronized(lock) {
+            infoCache[id]?.let { if ((!fresh || System.currentTimeMillis() - it.second < 20_000) && System.currentTimeMillis() - it.second < INFO_TTL) return it.first }
+            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+            infoCache[id] = info to System.currentTimeMillis()
+            if (infoCache.size > 60) infoCache.entries.minByOrNull { it.value.second }?.let { infoCache.remove(it.key) }
+            return info
+        }
+    }
+
     fun resolve(id: String, fresh: Boolean = false, background: Boolean = false): Resolved {
         val fresh0 = cache[id]
         if (!fresh && fresh0 != null && System.currentTimeMillis() - fresh0.at < 3 * 60 * 60 * 1000) return fresh0
@@ -292,11 +311,11 @@ object AudioServer {
             val hit = cache[id]
             // Otro pedido ya lo resolvió mientras se esperaba (también si se pidió "fresco")
             if (hit != null && (!fresh || System.currentTimeMillis() - hit.at < 20_000) && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000) return hit
-            return resolveNow(id, background).also { if (locks.size > 300) locks.clear() }
+            return resolveNow(id, background, fresh).also { if (locks.size > 300) locks.clear() }
         }
     }
 
-    private fun resolveNow(id: String, background: Boolean): Resolved {
+    private fun resolveNow(id: String, background: Boolean, fresh: Boolean = false): Resolved {
         // Sacar el audio de YouTube usa harto procesador (descifra su código). La canción que se va
         // a escuchar va con prioridad normal (que empiece rápido); lo que se prepara o descarga en
         // segundo plano, con prioridad baja (para no trabar la pantalla ni la canción que suena)
@@ -305,7 +324,7 @@ object AudioServer {
         android.os.Process.setThreadPriority(if (background) android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT)
         if (background) resolvingTid[id] = thread
         val info = try {
-            StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+            streamInfo(id, fresh)
         } finally {
             resolvingTid.remove(id)
             android.os.Process.setThreadPriority(prevPriority)
@@ -340,7 +359,7 @@ object AudioServer {
     private fun resolveVideo(id: String, fresh: Boolean): Resolved {
         val hit = vcache[id]
         if (!fresh && hit != null && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000) return hit
-        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        val info = streamInfo(id, fresh)
         val muxed = info.videoStreams.filter { !it.isVideoOnly && it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         fun height(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.resolution.filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
         val best = muxed.filter { it.format == MediaFormat.MPEG_4 }.maxByOrNull { height(it) }
@@ -372,7 +391,7 @@ object AudioServer {
         val lock = locks.getOrPut("p:$key") { Any() }
         synchronized(lock) {
             pcache[key]?.let { if (!fresh || System.currentTimeMillis() - it.at < 20_000) if (System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000) return it }
-            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+            val info = streamInfo(id, fresh)
             fun height(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.height.takeIf { it > 0 } ?: (v.resolution.filter { it.isDigit() }.take(4).toIntOrNull() ?: 0)
             // H.264 llega hasta 1080p. Sobre eso (calidad «Máxima»: 1440p, 4K) YouTube solo entrega
             // VP9 (WebM) o AV1: se aceptan solo si se pidió más de 1080p
@@ -405,7 +424,7 @@ object AudioServer {
         val lock = locks.getOrPut("d:$id") { Any() }
         synchronized(lock) {
             dcache[id]?.let { if (!fresh || System.currentTimeMillis() - it.at < 20_000) if (System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000) return it }
-            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+            val info = streamInfo(id, fresh)
             val loc: Localization? = null
             fun ua(url: String) = if (YoutubeParsingHelper.isVisionOsStreamingUrl(url)) YoutubeParsingHelper.getVisionOsUserAgent(loc) else OkDownloader.USER_AGENT
             fun height(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.height.takeIf { it > 0 } ?: (v.resolution.filter { it.isDigit() }.take(4).toIntOrNull() ?: 0)
@@ -479,7 +498,7 @@ object AudioServer {
     private fun resolveWatch(id: String, fresh: Boolean): Pair<Resolved, Boolean> {
         val hit = wcache[id]
         if (!fresh && hit != null && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000) return hit to (hit.mime == "muxed")
-        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        val info = streamInfo(id, fresh)
         fun height(v: org.schabi.newpipe.extractor.stream.VideoStream) = v.resolution.filter { it.isDigit() }.take(4).toIntOrNull() ?: 0
         val loc: Localization? = null
         fun ua(url: String) = if (YoutubeParsingHelper.isVisionOsStreamingUrl(url)) YoutubeParsingHelper.getVisionOsUserAgent(loc) else OkDownloader.USER_AGENT
@@ -588,6 +607,56 @@ object AudioServer {
             Log.w(TAG, "Descarga cortada en ${out.size()} bytes: ${e.message}")
         }
         return out.toByteArray()
+    }
+
+    // ===== Precarga de la imagen de los videos =====
+    // Como el audio: se deja lista la información del video y su comienzo (~2 MB), así al tocar
+    // «Video» (o al pasar al siguiente video) la imagen aparece al instante
+    private val vheads = ConcurrentHashMap<String, Head>()
+    private val videoQueue = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val videoPending: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private const val VIDEO_HEAD = 2L * 1024 * 1024
+
+    fun prefetchVideo(id: String, maxH: Int) {
+        if (!Regex("^[A-Za-z0-9_-]{11}$").matches(id)) return
+        val h = maxH.coerceIn(144, 4320)
+        val key = "$id@$h"
+        vheads[key]?.let { if (System.currentTimeMillis() - it.at < HEAD_TTL) return }
+        if (!videoPending.add(key)) return
+        videoQueue.execute {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                // (mientras se pide una canción para sonar ya, la conexión es para ella)
+                var waited = 0
+                while (foreground.get() > 0 && waited < 15_000) {
+                    Thread.sleep(200)
+                    waited += 200
+                }
+                val r = resolvePhoneVideo(id, h, fresh = false)
+                val conn = (URL(r.url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", r.userAgent)
+                    setRequestProperty("Range", "bytes=0-${VIDEO_HEAD - 1}")
+                    connectTimeout = 8000
+                    readTimeout = 15000
+                }
+                if (conn.responseCode == 200 || conn.responseCode == 206) {
+                    val total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                        ?: conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                    val bytes = conn.inputStream.use { it.readUpTo(VIDEO_HEAD) }
+                    if (bytes.isNotEmpty() && total > 0) {
+                        vheads[key] = Head(bytes, total, r.mime, System.currentTimeMillis())
+                        // Solo los últimos 4 videos preparados (memoria acotada)
+                        while (vheads.size > 4) vheads.entries.minByOrNull { it.value.at }?.let { vheads.remove(it.key) } ?: break
+                    }
+                }
+                conn.disconnect()
+                Log.i(TAG, "Video preparado $key")
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo preparar el video $key: ${e.message}")
+            } finally {
+                videoPending.remove(key)
+            }
+        }
     }
 
     /** La siguiente canción: ya, en su propio hilo y con prioridad normal (es la que suena después) */
@@ -852,6 +921,11 @@ object AudioServer {
         val start = Regex("bytes=(\\d+)-(\\d*)").find(rangeHeader ?: "")?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val reqEnd = Regex("bytes=(\\d+)-(\\d+)").find(rangeHeader ?: "")?.groupValues?.get(2)?.toLongOrNull()
 
+        // Imagen del video ya preparada (precarga): su comienzo sale al instante desde la memoria
+        if (castPart.startsWith("m")) {
+            val vh = vheads["$id@${castPart.drop(1)}"]
+            if (vh != null && start < vh.bytes.size && vh.total > 0 && System.currentTimeMillis() - vh.at < HEAD_TTL) return serveHead(vh, start, reqEnd)
+        }
         // Comienzo ya descargado: se entrega al instante desde la memoria
         val head = if (video || watch || castPart.isNotEmpty()) null else headOf(id)
         if (head != null && start < head.bytes.size && head.total > 0) {

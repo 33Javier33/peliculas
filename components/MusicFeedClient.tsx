@@ -1,5 +1,7 @@
 'use client'
 
+import { nativePrefetchVideo } from '@/lib/native'
+import { phoneVideoHeight, getVideoQuality } from '@/lib/video-quality'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -41,6 +43,13 @@ export default function MusicFeedClient() {
     if (videos.length) writeSession('cpn-feed', videos)
   }, [videos])
   const [active, setActive] = useState(0)
+  // La imagen del video que sigue se deja lista mientras se ve este (aparece al instante al deslizar)
+  useEffect(() => {
+    const next = videos[active + 1]
+    if (!next) return
+    const t = setTimeout(() => nativePrefetchVideo(next.id, phoneVideoHeight(getVideoQuality())), 3000)
+    return () => clearTimeout(t)
+  }, [active, videos])
   // Hasta qué video está permitido cargar (el siguiente se habilita a los 6 s del que se ve)
   const [preloaded, setPreloaded] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)

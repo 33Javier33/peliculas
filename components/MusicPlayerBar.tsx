@@ -1,4 +1,5 @@
 'use client'
+import { phoneVideoHeight, getVideoQuality } from '@/lib/video-quality'
 import { useTrackLiked } from '@/lib/track-liked'
 import SwipeRow from '@/components/SwipeRow'
 import { askAccount, countPlay, gateBlocks, isLimited, LIMITS } from '@/lib/account-gate'
@@ -43,7 +44,7 @@ import { findAudioCandidates, type AudioCandidate } from '@/lib/audio-sources'
 import type { MusicVideo } from '@/lib/youtube-music'
 import { isLocalTrack, getLocalBlob } from '@/lib/local-music'
 import { bestTrack } from '@/lib/track-match'
-import { nativeAudioUrl, reportMediaState, isNativeApp, nativePrefetch, nativePrefetchLater, nativePrefetchFile, nativeFileUrl, hasNativeEq, applyNativeEq, getNative, nativeListPrefetch } from '@/lib/native'
+import { nativeAudioUrl, reportMediaState, isNativeApp, nativePrefetch, nativePrefetchVideo, nativePrefetchLater, nativePrefetchFile, nativeFileUrl, hasNativeEq, applyNativeEq, getNative, nativeListPrefetch } from '@/lib/native'
 import NowPlayingSheet from '@/components/NowPlayingSheet'
 import { trackShareUrl } from '@/lib/share'
 import { useOfflineStore } from '@/store/offlineStore'
@@ -2825,6 +2826,24 @@ export default function MusicPlayerBar() {
     window.addEventListener('cpn-open-cast', on)
     return () => window.removeEventListener('cpn-open-cast', on)
   }, [canCast])
+  // ===== Precarga de la imagen de los videos (como el audio) =====
+  // - Reproductor abierto: la imagen de la canción que suena (al tocar «Video» aparece al instante)
+  // - Viendo un video: la imagen del siguiente (pasa al siguiente video sin esperar)
+  useEffect(() => {
+    if (!isNativeApp() || !currentId) return
+    const h = phoneVideoHeight(getVideoQuality())
+    const st = useMusicStore.getState()
+    const cur = st.queue[st.currentIndex]
+    const next = st.queue[st.currentIndex + 1]
+    const t = window.setTimeout(() => {
+      const curYt = cur && !cur.streamUrl && !cur.audioUrl ? ytIdOf(cur) : null
+      if ((isFullOpen || inline) && curYt) nativePrefetchVideo(curYt, h)
+      const nextYt = next && !next.streamUrl && !next.audioUrl ? ytIdOf(next) : null
+      if (inline && nextYt) window.setTimeout(() => nativePrefetchVideo(nextYt, h), 4000)
+    }, 1500)
+    return () => window.clearTimeout(t)
+  }, [currentId, isFullOpen, !!inline]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Video flotante agrandado (diseño Spotify acostado)
   const [floatBig, setFloatBig] = useState(false)
   // (el menú del diseño Spotify acostado se compacta mientras el video flota)
