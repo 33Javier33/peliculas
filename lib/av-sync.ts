@@ -50,11 +50,44 @@ function resetOldOffset() {
   } catch {}
 }
 
-/** Ajuste de la persona (milisegundos; + = la imagen va más atrasada) */
+// ===== Salida de audio: un ajuste para cada una =====
+// Los audífonos inalámbricos atrasan el sonido (0,2-0,5 s según el modelo) y el teléfono no siempre
+// lo descuenta: la imagen se veía antes. Cada salida (Bluetooth, con cable, parlante) guarda su
+// propio ajuste y se usa solo al conectar o desconectar los audífonos.
+export type AudioRoute = 'bt' | 'wired' | 'phone'
+export const ROUTE_LABEL: Record<AudioRoute, string> = { bt: 'audífonos Bluetooth', wired: 'audífonos con cable', phone: 'parlante del teléfono' }
+
+export function audioRoute(): AudioRoute {
+  try {
+    const n = (window as unknown as { CPNNative?: { audioOutput?: () => string; audioLatencyMs?: () => number } }).CPNNative
+    const r = n?.audioOutput?.()
+    if (r === 'bt' || r === 'wired' || r === 'phone') return r
+    // Apps sin esa función: el retraso que informa el teléfono delata el Bluetooth (más de 0,12 s)
+    const ms = n?.audioLatencyMs?.()
+    if (typeof ms === 'number' && ms > 120) return 'bt'
+  } catch {}
+  return 'phone'
+}
+
+const routeKey = (r: AudioRoute) => (r === 'phone' ? KEY : `${KEY}:${r}`)
+
+/** Ajuste inicial con Bluetooth (antes de que la persona lo afine): lo que informa el teléfono, o 0,25 s */
+function btDefault(): number {
+  try {
+    const ms = (window as unknown as { CPNNative?: { audioLatencyMs?: () => number } }).CPNNative?.audioLatencyMs?.()
+    if (typeof ms === 'number' && ms > 120 && ms < 800) return Math.round(ms - 60)
+  } catch {}
+  return 250
+}
+
+/** Ajuste de la salida que suena ahora (milisegundos; + = la imagen va más atrasada) */
 export function userOffsetMs(): number {
   resetOldOffset()
+  const r = audioRoute()
   try {
-    const n = Number(localStorage.getItem(KEY))
+    const raw = localStorage.getItem(routeKey(r))
+    if (raw == null) return r === 'bt' ? btDefault() : 0
+    const n = Number(raw)
     return isFinite(n) ? Math.max(-1000, Math.min(1000, n)) : 0
   } catch {
     return 0
@@ -64,9 +97,23 @@ export function userOffsetMs(): number {
 export function setUserOffsetMs(ms: number) {
   resetOldOffset()
   try {
-    localStorage.setItem(KEY, String(Math.round(Math.max(-1000, Math.min(1000, ms)))))
+    localStorage.setItem(routeKey(audioRoute()), String(Math.round(Math.max(-1000, Math.min(1000, ms)))))
   } catch {}
   window.dispatchEvent(new Event(AV_EVENT))
+}
+
+// Al conectar o desconectar audífonos (aviso del teléfono): la imagen toma el ajuste de esa salida
+if (typeof window !== 'undefined') {
+  let last = ''
+  const check = () => {
+    const r = audioRoute()
+    if (r !== last) {
+      last = r
+      window.dispatchEvent(new Event(AV_EVENT))
+    }
+  }
+  window.addEventListener('cpn-audio-route', () => setTimeout(check, 800))
+  setInterval(check, 5000)
 }
 
 /**

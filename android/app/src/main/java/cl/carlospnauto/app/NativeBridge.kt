@@ -109,6 +109,30 @@ class NativeBridge(private val context: Context) {
         (m.invoke(am, android.media.AudioManager.STREAM_MUSIC) as Int).takeIf { it in 1..2000 } ?: -1
     }.getOrDefault(-1)
 
+    /**
+     * Por dónde suena la música: «bt» (audífonos o parlante Bluetooth), «wired» (con cable o USB) o
+     * «phone» (parlante del teléfono). La sincronía de los videos guarda un ajuste para cada una
+     * (los audífonos inalámbricos atrasan el sonido).
+     */
+    @JavascriptInterface
+    fun audioOutput(): String = runCatching {
+        val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).map { it.type }.toSet()
+        val bt = mutableSetOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            bt.add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+            bt.add(android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        }
+        val wired = mutableSetOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_DEVICE)
+        if (android.os.Build.VERSION.SDK_INT >= 26) wired.add(android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+        @Suppress("DEPRECATION")
+        when {
+            outs.any { it in bt } && (am.isBluetoothA2dpOn || android.os.Build.VERSION.SDK_INT >= 31) -> "bt"
+            outs.any { it in wired } -> "wired"
+            else -> "phone"
+        }
+    }.getOrDefault("phone")
+
     @JavascriptInterface
     fun inPip(): Boolean = MainActivity.pipOn
 

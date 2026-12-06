@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { userOffsetMs, setUserOffsetMs, AV_EVENT } from '@/lib/av-sync'
+import { userOffsetMs, setUserOffsetMs, AV_EVENT, audioRoute, ROUTE_LABEL, type AudioRoute } from '@/lib/av-sync'
 
 /**
  * Sincronía a la vista (en el menú de calidad del video): si la imagen se ve antes o después del
@@ -10,9 +10,14 @@ import { userOffsetMs, setUserOffsetMs, AV_EVENT } from '@/lib/av-sync'
  */
 export default function SyncNudge({ dark = false }: { dark?: boolean }) {
   const [off, setOff] = useState(0)
+  const [route, setRoute] = useState<AudioRoute>('phone')
   useEffect(() => {
     setOff(userOffsetMs())
-    const on = () => setOff(userOffsetMs())
+    setRoute(audioRoute())
+    const on = () => {
+      setOff(userOffsetMs())
+      setRoute(audioRoute())
+    }
     window.addEventListener(AV_EVENT, on)
     return () => window.removeEventListener(AV_EVENT, on)
   }, [])
@@ -21,6 +26,7 @@ export default function SyncNudge({ dark = false }: { dark?: boolean }) {
   return (
     <div className={`mt-1 border-t ${dark ? 'border-white/15' : 'border-white/8'} px-3 pt-2.5 pb-1`}>
       <p className={`text-sm font-semibold ${dark ? 'text-white' : 'text-white'}`}>Sincronía imagen y sonido</p>
+      <p className={`text-[11px] leading-tight ${dark ? 'text-white/70' : 'text-slate-300'}`}>Con {ROUTE_LABEL[route]} (se guarda aparte para cada uno)</p>
       <p className={`text-[11px] leading-tight ${dark ? 'text-white/60' : 'text-slate-400'}`}>
         {off === 0 ? 'Automática' : off > 0 ? `Imagen ${(off / 1000).toFixed(1)} s más tarde` : `Imagen ${(-off / 1000).toFixed(1)} s más temprano`} · ajústala mirando el video
       </p>
@@ -31,7 +37,7 @@ export default function SyncNudge({ dark = false }: { dark?: boolean }) {
         <button onClick={() => change(off - 100)} className={btn} aria-label="La imagen va atrasada: adelantarla 0,1 s">
           Imagen va después
         </button>
-        {off !== 0 && (
+        {off !== 0 && route !== 'bt' && (
           <button onClick={() => change(0)} className={`${btn} opacity-80`}>
             Auto
           </button>
