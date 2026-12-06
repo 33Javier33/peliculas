@@ -32,7 +32,7 @@ import type { CatalogArtist, CatalogAlbum } from '@/lib/catalog'
 interface SearchCache {
   videos?: MusicVideo[]
   nextPageToken?: string
-  catalog?: { artists: CatalogArtist[]; albums: CatalogAlbum[] }
+  catalog?: { artists: CatalogArtist[]; albums: CatalogAlbum[]; discography?: { artist: { id: number; name: string }; albums: CatalogAlbum[] } }
 }
 
 const FOR_YOU_CACHE_KEY = 'cpn-for-you'
@@ -67,7 +67,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
   const isSearchModeRef = useRef(false)
   const [nextPageToken, setNextPageToken] = useState<string | undefined>()
   const [isSearchMode, setIsSearchMode] = useState(false)
-  const [catalog, setCatalog] = useState<{ artists: CatalogArtist[]; albums: CatalogAlbum[] } | null>(null)
+  const [catalog, setCatalog] = useState<{ artists: CatalogArtist[]; albums: CatalogAlbum[]; discography?: { artist: { id: number; name: string }; albums: CatalogAlbum[] } } | null>(null)
   isSearchModeRef.current = isSearchMode
 
 
@@ -214,7 +214,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
         .catch(() => {})
       fetch(`/api/catalog/search?q=${encodeURIComponent(q)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { artists: CatalogArtist[]; albums: CatalogAlbum[] } | null) => {
+        .then((d: { artists: CatalogArtist[]; albums: CatalogAlbum[]; discography?: { artist: { id: number; name: string }; albums: CatalogAlbum[] } } | null) => {
           if (!d) return
           setCatalog(d)
           patchSession<SearchCache>(cacheKey, { catalog: d })
@@ -433,25 +433,44 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
                 </div>
               </div>
             )}
-            {catalog && catalog.albums.length > 0 && (
-              <div className="mb-8">
-                <h3 className="text-slate-400 text-xs font-bold uppercase tracking-[0.08em] font-display mb-3">Álbumes completos</h3>
-                <div className="flex gap-3 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x [scrollbar-width:none]">
-                  {catalog.albums.map((a) => (
-                    <Link key={a.id} href={`/music/album/${a.id}`} className="group shrink-0 w-36 sm:w-40 snap-start">
-                      <div className="relative aspect-square rounded-xl overflow-hidden bg-surface-2 border border-white/8">
-                        {a.cover && <Image src={a.cover} alt={a.title} fill sizes="160px" className="object-cover group-hover:scale-105 transition-transform duration-500" />}
-                        <AlbumCardActions album={a} />
+            {/* Se buscó un artista: su discografía ordenada (como en Spotify) */}
+            {catalog?.discography ? (
+              <>
+                {(
+                  [
+                    ['album', `Álbumes de ${catalog.discography.artist.name}`],
+                    ['ep', 'EP'],
+                    ['single', 'Sencillos'],
+                    ['compile', 'Recopilaciones'],
+                  ] as const
+                ).map(([type, title]) => {
+                  const list = catalog.discography!.albums.filter((a) => (a.type || 'album') === type)
+                  if (!list.length) return null
+                  return (
+                    <div key={type} className="mb-7">
+                      <div className="mb-3 flex items-center gap-3">
+                        <h3 className="flex-1 text-slate-400 text-xs font-bold uppercase tracking-[0.08em] font-display">
+                          {title} <span className="text-slate-600">· {list.length}</span>
+                        </h3>
+                        {type === 'album' && (
+                          <Link href={`/music/artist/${catalog.discography!.artist.id}#discografia`} className="text-xs font-semibold text-slate-300">
+                            Discografía completa
+                          </Link>
+                        )}
                       </div>
-                      <p className="text-white text-sm font-semibold font-display leading-tight line-clamp-2 mt-2 group-hover:text-violet-300">{a.title}</p>
-                      <p className="text-slate-500 text-xs truncate">
-                        {a.artist.name}
-                        {a.year ? ` · ${a.year}` : ''}
-                      </p>
-                    </Link>
-                  ))}
+                      <AlbumScroller albums={list} />
+                    </div>
+                  )
+                })}
+              </>
+            ) : (
+              catalog &&
+              catalog.albums.length > 0 && (
+                <div className="mb-8">
+                  <h3 className="text-slate-400 text-xs font-bold uppercase tracking-[0.08em] font-display mb-3">Álbumes completos</h3>
+                  <AlbumScroller albums={catalog.albums} />
                 </div>
-              </div>
+              )
             )}
             {/* Canciones de YouTube */}
             {videos.length > 0 && (
@@ -751,6 +770,27 @@ function EmptyState({ text }: { text: string }) {
     <div className="flex flex-col items-center justify-center py-20 gap-4">
       <Music2 className="w-14 h-14 text-slate-700" />
       <p className="text-slate-500 text-base text-center">{text}</p>
+    </div>
+  )
+}
+
+/** Fila de álbumes que se desliza (portada, nombre, artista y año) */
+function AlbumScroller({ albums }: { albums: CatalogAlbum[] }) {
+  return (
+    <div className="flex gap-3 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x [scrollbar-width:none]">
+      {albums.map((a) => (
+        <Link key={a.id} href={`/music/album/${a.id}`} className="group shrink-0 w-36 sm:w-40 snap-start">
+          <div className="relative aspect-square rounded-xl overflow-hidden bg-surface-2 border border-white/8">
+            {a.cover && <Image src={a.cover} alt={a.title} fill sizes="160px" className="object-cover group-hover:scale-105 transition-transform duration-500" />}
+            <AlbumCardActions album={a} />
+          </div>
+          <p className="text-white text-sm font-semibold font-display leading-tight line-clamp-2 mt-2 group-hover:text-violet-300">{a.title}</p>
+          <p className="text-slate-500 text-xs truncate">
+            {a.artist.name}
+            {a.year ? ` · ${a.year}` : ''}
+          </p>
+        </Link>
+      ))}
     </div>
   )
 }

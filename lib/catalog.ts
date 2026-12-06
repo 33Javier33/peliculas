@@ -94,24 +94,59 @@ const mapAlbum = (a: DzAlbum, artist?: { id: number; name: string }): CatalogAlb
   tracks: a.nb_tracks,
 })
 
+const normName2 = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** ¿Lo buscado es este artista? (igual o casi igual al nombre) */
+function isArtistQuery(q: string, name: string) {
+  const a = normName2(name)
+  const n = normName2(q)
+  return !!a && !!n && (a === n || (n.startsWith(a) && a.length >= n.length * 0.6) || (a.startsWith(n) && n.length >= a.length * 0.6))
+}
+
+/**
+ * Discografía completa de un artista: Deezer la entrega de a páginas (antes se pedía solo la
+ * primera y faltaban discos). Sin repetidos (versión explícita y limpia, reediciones con el mismo
+ * nombre: queda la más completa) y de la más nueva a la más antigua.
+ */
+export async function artistAlbums(id: number | string, artist?: { id: number; name: string }): Promise<CatalogAlbum[]> {
+  const all: DzAlbum[] = []
+  for (let index = 0; index < 500; index += 100) {
+    const page = await deezer<{ data: DzAlbum[]; total?: number; next?: string }>(`/artist/${id}/albums?limit=100&index=${index}`).catch(() => null)
+    if (!page?.data?.length) break
+    all.push(...page.data)
+    if (!page.next || (page.total && all.length >= page.total)) break
+  }
+  const best = new Map<string, DzAlbum>()
+  for (const a of all) {
+    const key = `${a.record_type || 'album'}|${normName2(a.title.replace(/\((explicit|clean|edited)[^)]*\)/gi, ''))}`
+    const cur = best.get(key)
+    if (!cur || (a.nb_tracks || 0) > (cur.nb_tracks || 0) || ((a.nb_tracks || 0) === (cur.nb_tracks || 0) && (a.release_date || '') < (cur.release_date || ''))) best.set(key, a)
+  }
+  return Array.from(best.values())
+    .sort((a, b) => (b.release_date || '').localeCompare(a.release_date || ''))
+    .map((a) => mapAlbum(a, artist))
+}
+
 export async function searchCatalog(q: string) {
   const query = encodeURIComponent(q)
   const [artists, albums] = await Promise.all([
     deezer<{ data: DzArtist[] }>(`/search/artist?q=${query}&limit=8`, 3600).then((d) => d.data.map(mapArtist)).catch(() => []),
     deezer<{ data: DzAlbum[] }>(`/search/album?q=${query}&limit=12`, 3600).then((d) => d.data.map((a) => mapAlbum(a))).catch(() => []),
   ])
+  // Se buscó un artista: su discografía completa (antes solo salían discos con nombre parecido,
+  // a veces de otros artistas, y faltaban los suyos)
+  const top = artists[0]
+  if (top && isArtistQuery(q, top.name)) {
+    const disco = await artistAlbums(top.id, { id: top.id, name: top.name }).catch(() => [])
+    if (disco.length) return { artists, albums, discography: { artist: { id: top.id, name: top.name }, albums: disco } }
+  }
   return { artists, albums }
 }
 
 export async function getArtist(id: string) {
-  const [artist, albums] = await Promise.all([
-    deezer<DzArtist>(`/artist/${id}`).then(mapArtist),
-    deezer<{ data: DzAlbum[] }>(`/artist/${id}/albums?limit=100`).then((d) => d.data),
-  ])
-  const list = albums.map((a) => mapAlbum(a, { id: artist.id, name: artist.name }))
-  // Más recientes primero
-  list.sort((a, b) => (b.year || '').localeCompare(a.year || ''))
-  return { artist, albums: list }
+  const artist = await deezer<DzArtist>(`/artist/${id}`).then(mapArtist)
+  const albums = await artistAlbums(id, { id: artist.id, name: artist.name })
+  return { artist, albums }
 }
 
 export async function getAlbum(id: string): Promise<CatalogAlbumDetail> {
