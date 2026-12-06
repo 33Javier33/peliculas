@@ -1,5 +1,6 @@
 'use client'
 
+import SyncNudge from '@/components/SyncNudge'
 import { useTrackLiked } from '@/lib/track-liked'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Maximize2, Minimize2, PictureInPicture2, X, Settings2, Check, Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, ThumbsUp, Cast, Lock, LockOpen } from 'lucide-react'
@@ -251,7 +252,7 @@ export default function SyncedVideo({
       </div>
       {isFs && <FullscreenControls onExit={fullscreen} onLock={setFsLocked} />}
       {qOpen && (
-        <div className="absolute top-14 right-2 z-20 w-56 rounded-2xl bg-black/85 backdrop-blur-md border border-white/10 p-1.5 shadow-xl" role="menu" aria-label="Calidad del video">
+        <div className="absolute top-14 right-2 z-20 w-60 max-h-[calc(100%-4rem)] overflow-y-auto rounded-2xl bg-black/85 backdrop-blur-md border border-white/10 p-1.5 shadow-xl" role="menu" aria-label="Calidad del video">
           {VIDEO_QUALITIES.map((q) => (
             <button
               key={q.id}
@@ -270,6 +271,7 @@ export default function SyncedVideo({
               {q.id === quality && <Check className="w-4 h-4 text-white shrink-0" />}
             </button>
           ))}
+          <SyncNudge dark />
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import SyncNudge from '@/components/SyncNudge'
 import { useEffect, useState } from 'react'
 import { Settings2, Check } from 'lucide-react'
 import { getVideoQuality, setVideoQuality, qualityLabel, VIDEO_QUALITIES, QUALITY_EVENT, type VideoQuality } from '@/lib/video-quality'
@@ -40,6 +41,7 @@ export default function QualityChip({ className = '' }: { className?: string }) 
                 {x.id === q && <Check className="w-4 h-4 text-white" />}
               </button>
             ))}
+            <SyncNudge />
           </div>
         </div>
       )}
