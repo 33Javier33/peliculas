@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Music2, Disc3, Loader2, UserRound } from 'lucide-react'
 import { useMusicStore } from '@/store/musicStore'
+import { openPreview, usePreviewStore } from '@/components/PreviewPlayer'
 import type { CatalogAlbum } from '@/lib/catalog'
 
 // Historia del artista: lo que el texto nombra se toca dentro de la app (nada se abre afuera).
@@ -16,13 +17,15 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
 
-/** ♪ Canción nombrada en la historia: se busca su audio y suena aquí */
+/** ♪ Canción nombrada en la historia: se busca su audio y suena en la vista previa */
 export function BioSong({ artist, title }: { artist: string; title: string }) {
   const [state, setState] = useState<'idle' | 'loading' | 'missing'>('idle')
-  const playing = useMusicStore((s) => {
+  const inPlayer = useMusicStore((s) => {
     const cur = s.isVisible ? s.queue[s.currentIndex] : null
     return !!cur && norm(cur.title).includes(norm(title)) && s.isPlaying
   })
+  const inPreview = usePreviewStore((s) => !!s.track && norm(s.track.title).includes(norm(title)))
+  const playing = inPlayer || inPreview
   const play = async () => {
     if (state === 'loading') return
     setState('loading')
@@ -36,9 +39,8 @@ export function BioSong({ artist, title }: { artist: string; title: string }) {
       setTimeout(() => setState('idle'), 3000)
       return
     }
-    const st = useMusicStore.getState()
-    st.play([{ id, title: `${artist} - ${title}`, channelTitle: artist, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, publishedAt: '', description: '' }], 0)
-    st.setIsPlaying(true)
+    // Vista previa: lo que estabas escuchando no se quita (solo se pausa)
+    openPreview({ id, title: `${artist} - ${title}`, channelTitle: artist, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, publishedAt: '', description: '' })
     setState('idle')
   }
   return (

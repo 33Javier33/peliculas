@@ -33,6 +33,7 @@ import DesktopSidebar from '@/components/DesktopSidebar'
 import HealthMonitor from '@/components/HealthMonitor'
 
 const MusicPlayerBar = dynamic(() => import('@/components/MusicPlayerBar'), { ssr: false })
+const PreviewPlayer = dynamic(() => import('@/components/PreviewPlayer'), { ssr: false })
 
 const inter = Inter({
   subsets: ['latin'],
@@ -256,6 +257,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </footer>
         <SafeBoundary name="MusicPlayerBar">
           <MusicPlayerBar />
+        </SafeBoundary>
+        <SafeBoundary name="PreviewPlayer">
+          <PreviewPlayer />
         </SafeBoundary>
         <SafeBoundary name="MobileNav">
           <MobileNav />
