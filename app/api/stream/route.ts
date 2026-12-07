@@ -12,7 +12,16 @@ export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('id') || ''
   if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return new Response('id inválido', { status: 400 })
 
-  const range = req.headers.get('range') || 'bytes=0-'
+  // De a trozos (2 MB): Safari (iPhone) pide la canción por partes y espera recibir exactamente
+  // eso; entregar todo de una vez dejaba la función abierta y, si se cortaba, el iPhone se quedaba
+  // con los primeros ~30 s. Pedir el resto lo hace el reproductor solo (Android igual).
+  const CHUNK = 2 * 1024 * 1024
+  const asked = req.headers.get('range') || 'bytes=0-'
+  const rm = /bytes=(\d+)-(\d*)/.exec(asked)
+  const from = rm ? Number(rm[1]) : 0
+  const to = rm && rm[2] ? Math.min(Number(rm[2]), from + CHUNK - 1) : from + CHUNK - 1
+  // Sin Range (descarga o caché de la canción entera) o dl=1: se entrega lo pedido completo
+  const range = req.nextUrl.searchParams.get('dl') === '1' || !req.headers.get('range') ? asked : `bytes=${from}-${to}`
   for (let attempt = 0; attempt < 2; attempt++) {
     let audio
     try {

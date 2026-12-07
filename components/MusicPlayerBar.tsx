@@ -1,4 +1,5 @@
 'use client'
+import { isIOS } from '@/lib/ios'
 import { phoneVideoHeight, getVideoQuality } from '@/lib/video-quality'
 import { useTrackLiked } from '@/lib/track-liked'
 import SwipeRow from '@/components/SwipeRow'
@@ -157,8 +158,11 @@ function orderCandidates(list: AudioCandidate[], highQuality: boolean): AudioCan
   }
   const playable = list.filter((c) => canPlay(c.mimeType))
   const base = playable.length > 0 ? playable : list
-  // El audio propio del servidor va al final: YouTube suele bloquearlo
-  const own = (c: AudioCandidate) => (c.source === 'app' ? 1 : 0)
+  // El audio propio del servidor va al final: YouTube suele bloquearlo. En iPhone va PRIMERO:
+  // Safari exige que el audio se entregue por partes exactas y algunas fuentes públicas no lo
+  // cumplen (sonaban ~30 s y quedaba en silencio); el del servidor sí
+  const ios = isIOS()
+  const own = (c: AudioCandidate) => (c.source === 'app' ? (ios ? 0 : 1) : ios ? 1 : 0)
   return [...base].sort(
     (a, b) =>
       own(a) - own(b) ||
@@ -901,7 +905,9 @@ export default function MusicPlayerBar() {
   const isNativeSrc = !!audioUrl?.startsWith('http://127.0.0.1')
   // (Los MP3 de otros sitios, como archive.org, no: si no dan permiso CORS el audio fallaba y se
   // saltaban las canciones. Pasan por el ecualizador solo si vienen por el servidor de la app.)
-  const eqSafe = useAudio && !isLive && !!audioUrl && (isLocalFile || (isNativeSrc ? !eqNativeBlocked : eqSafeUrl(audioUrl)))
+  // (iPhone: Safari suspende el procesador de sonido de la web y el audio seguía «avanzando» en
+  // silencio: ahí el ecualizador de la web no se usa)
+  const eqSafe = useAudio && !isLive && !!audioUrl && !isIOS() && (isLocalFile || (isNativeSrc ? !eqNativeBlocked : eqSafeUrl(audioUrl)))
   // En "Normal" (todas las bandas en 0 y sin nivelador) no hay nada que procesar: el audio va
   // directo, sin pasar por el sistema de audio (cero riesgo de chasquidos)
   const eqDoesSomething = eqLeveler || eqGains.some((g) => Math.abs(g) > 0.05)
@@ -1525,6 +1531,12 @@ export default function MusicPlayerBar() {
       if (el && !el.error && !isLive && el.currentTime > 0.2 && el.readyState < 3 && navigator.onLine !== false) {
         lastProgressRef.current = Date.now()
         if (retryMidSong()) return
+        // iPhone: se pasa a la otra fuente desde el mismo segundo (rearmar la misma no lo arregla)
+        if (!isNativeSrc && !isLocal && isIOS() && audioUrl) {
+          pendingSeekRef.current = useMusicStore.getState().played
+          handleAudioErrorRef.current()
+          return
+        }
         if (!isNativeSrc && !isLocal) {
           const at = el.currentTime
           try {
