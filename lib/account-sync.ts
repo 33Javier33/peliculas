@@ -24,7 +24,7 @@ export interface Backup {
   channels: ReturnType<typeof useLiveStore.getState>['favoriteChannels']
   videos: { liked: ReturnType<typeof useVideoStore.getState>['liked']; watchLater: ReturnType<typeof useVideoStore.getState>['watchLater'] }
   prefs: {
-    eq: { enabled: boolean; preset: string; gains: number[]; leveler: boolean }
+    eq: { enabled: boolean; preset: string; gains: number[]; leveler: boolean; auto?: boolean }
     view: 'list' | 'grid'
     lang: string
     audioBoost: boolean
@@ -49,7 +49,7 @@ export function snapshot(): Backup {
     channels: live.favoriteChannels,
     videos: { liked: vid.liked, watchLater: vid.watchLater },
     prefs: {
-      eq: { enabled: eq.enabled, preset: eq.preset, gains: eq.gains, leveler: eq.leveler },
+      eq: { enabled: eq.enabled, preset: eq.preset, gains: eq.gains, leveler: eq.leveler, auto: eq.auto },
       view: useViewStore.getState().view,
       lang: useLangStore.getState().lang,
       audioBoost: m.audioBoost,

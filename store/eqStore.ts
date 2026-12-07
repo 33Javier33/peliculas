@@ -19,6 +19,9 @@ export const EQ_PRESETS: { id: string; name: string; gains: number[] }[] = [
   { id: 'electronic', name: 'Electrónica', gains: [6, 3, 0, 2, 5] },
   { id: 'acoustic', name: 'Acústico', gains: [3, 1, 1, 2, 3] },
   { id: 'classical', name: 'Clásica', gains: [4, 2, -1, 2, 4] },
+  { id: 'hiphop', name: 'Hip hop', gains: [6, 4, 0, 1, 2] },
+  { id: 'latin', name: 'Latina', gains: [5, 2, 0, 2, 4] },
+  { id: 'jazz', name: 'Jazz', gains: [3, 1, 2, 2, 3] },
   { id: 'treble', name: 'Más agudos', gains: [0, 0, 0, 3, 7] },
 ]
 
@@ -42,6 +45,13 @@ interface EqState {
   setPreset: (id: string) => void
   setGain: (band: number, db: number) => void
   setLeveler: (v: boolean) => void
+  /** Automático: cambia el preajuste según el género de cada canción (rock, electrónica…) */
+  auto: boolean
+  setAuto: (v: boolean) => void
+  /** Género detectado de la canción que suena (no se guarda) */
+  autoGenre: string | null
+  /** Lo usa el automático: pone el preajuste sin apagarse */
+  applyAuto: (id: string, genre: string | null) => void
   setOpen: (v: boolean) => void
   setApplies: (v: boolean) => void
 }
@@ -60,14 +70,25 @@ export const useEqStore = create<EqState>()(
       engine: 'phone',
       setEngine: (engine) => set({ engine }),
       setEnabled: (enabled) => set({ enabled }),
+      // Elegir un preajuste o mover una banda a mano apaga el automático
       setPreset: (id) => {
         const p = EQ_PRESETS.find((x) => x.id === id)
-        if (p) set({ preset: id, gains: [...p.gains], enabled: true })
+        if (p) set({ preset: id, gains: [...p.gains], enabled: true, auto: false })
       },
       setGain: (band, db) => {
         const gains = [...get().gains]
         gains[band] = db
-        set({ gains, preset: 'custom', enabled: true })
+        set({ gains, preset: 'custom', enabled: true, auto: false })
+      },
+      auto: false,
+      setAuto: (auto) => set(auto ? { auto, enabled: true } : { auto }),
+      autoGenre: null,
+      applyAuto: (id, autoGenre) => {
+        const p = EQ_PRESETS.find((x) => x.id === id)
+        if (!p) return
+        const cur = get()
+        if (cur.preset === id && cur.autoGenre === autoGenre) return
+        set({ preset: id, gains: [...p.gains], autoGenre })
       },
       setLeveler: (leveler) => set({ leveler, enabled: true }),
       setOpen: (open) => set({ open }),
@@ -76,7 +97,7 @@ export const useEqStore = create<EqState>()(
     {
       name: 'cpn-eq',
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ enabled: s.enabled, preset: s.preset, gains: s.gains, leveler: s.leveler, engine: s.engine }),
+      partialize: (s) => ({ enabled: s.enabled, preset: s.preset, gains: s.gains, leveler: s.leveler, engine: s.engine, auto: s.auto }),
       // v1: el ecualizador del teléfono es ahora el liviano (sin chisporroteo): se vuelve a usar
       // aunque antes se hubiera elegido el de la app
       version: 1,

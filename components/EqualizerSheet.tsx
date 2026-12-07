@@ -2,7 +2,7 @@
 
 import HelpTip from '@/components/HelpTip'
 
-import { X, SlidersHorizontal, Sparkles, Info } from 'lucide-react'
+import { X, SlidersHorizontal, Sparkles, Info, Wand2 } from 'lucide-react'
 import { useEqStore, EQ_BANDS, EQ_PRESETS } from '@/store/eqStore'
 import { useMusicStore } from '@/store/musicStore'
 import { useEffect, useState } from 'react'
@@ -12,7 +12,7 @@ import SheetHandle from '@/components/SheetHandle'
 
 // Ventana del ecualizador: preajustes, 5 bandas, nivelador de volumen y alta calidad
 export default function EqualizerSheet() {
-  const { open, enabled, preset, gains, leveler, applies, native, setOpen, setEnabled, setPreset, setGain, setLeveler, engine, setEngine, setNative } = useEqStore()
+  const { open, enabled, preset, gains, leveler, applies, native, setOpen, setEnabled, setPreset, setGain, setLeveler, engine, setEngine, setNative, auto, setAuto, autoGenre } = useEqStore()
   const [phoneEq, setPhoneEq] = useState(false)
   useEffect(() => setPhoneEq(hasNativeEq()), [])
   const audioBoost = useMusicStore((s) => s.audioBoost)
@@ -95,7 +95,30 @@ export default function EqualizerSheet() {
           </div>
         )}
 
-        {/* Preajustes */}
+        {/* Automático: cambia solo según el género de cada canción */}
+        <button
+          onClick={() => setAuto(!auto)}
+          className={`mt-4 w-full flex items-center gap-3 text-left rounded-xl border p-3 ${auto && enabled ? 'bg-violet-500/15 border-violet-400/40' : 'bg-surface-2/60 border-white/8'}`}
+          role="switch"
+          aria-checked={auto && enabled}
+        >
+          <Wand2 className={`w-5 h-5 shrink-0 ${auto && enabled ? 'text-violet-300' : 'text-slate-500'}`} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-white text-sm font-semibold">Automático por género</span>
+            <span className="block text-slate-400 text-xs">
+              {auto && enabled
+                ? autoGenre
+                  ? `Ahora: ${autoGenre}. Cambia solo con cada canción (rock, electrónica, latina…)`
+                  : 'Cambia solo con cada canción. Esta suena en Normal (género no reconocido)'
+                : 'Si suena rock usa «Rock», si pasa a electrónica cambia a «Electrónica», y así'}
+            </span>
+          </span>
+          <span className={`relative w-10 h-6 rounded-full shrink-0 transition-colors ${auto && enabled ? 'bg-violet-500' : 'bg-white/15'}`}>
+            <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${auto && enabled ? 'left-5' : 'left-1'}`} />
+          </span>
+        </button>
+
+        {/* Preajustes (elegir uno a mano apaga el automático) */}
         <div className="flex flex-wrap gap-2 mt-4">
           {EQ_PRESETS.map((p) => (
             <button

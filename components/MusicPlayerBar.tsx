@@ -52,6 +52,7 @@ import { useOfflineStore } from '@/store/offlineStore'
 import { getFile } from '@/lib/offline-files'
 import { phoneAudioUrl } from '@/lib/phone-storage'
 import { useEqStore } from '@/store/eqStore'
+import { useAutoEq } from '@/lib/auto-eq'
 import { fetchRadioTracks } from '@/lib/archive-radio-client'
 import { useSwipeDown } from '@/lib/use-swipe-down'
 import { isArchiveFile } from '@/lib/audio-quality'
@@ -899,6 +900,8 @@ export default function MusicPlayerBar() {
   // el servidor de la app). Radios y YouTube en la web quedan sin ecualizador: si no, el navegador
   // las dejaría en silencio. Al cambiar entre una y otra se usa un <audio> distinto (key).
   const eqEnabled = useEqStore((s) => s.enabled)
+  // Automático: el preajuste cambia según el género de cada canción
+  useAutoEq()
   const eqGains = useEqStore((s) => s.gains)
   const eqLeveler = useEqStore((s) => s.leveler)
   const [eqNativeBlocked, setEqNativeBlocked] = useState(false)
