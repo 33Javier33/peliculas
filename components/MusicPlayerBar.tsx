@@ -1689,26 +1689,32 @@ export default function MusicPlayerBar() {
     let timer: ReturnType<typeof setTimeout> | undefined
     // Rearmar el audio solo si de verdad dejó de sonar: un rearme sin necesidad se oye como un "click"
     const onRouteChange = (force = false) => {
+      void force
       clearTimeout(timer)
       const el0 = playerRef.current as unknown as HTMLMediaElement | null
       const t0 = el0?.currentTime ?? 0
+      // Al conectar Bluetooth, Android deja el sonido en silencio un momento mientras se enlaza con
+      // el aparato (1-2 s): eso es normal y se recupera solo. Antes la app revisaba al segundo, creía
+      // que el audio se había trabado y lo pausaba y reanudaba (o rearmaba el ecualizador): eso era
+      // un SEGUNDO corte. Ahora se espera 3,5 s y solo se interviene si de verdad quedó detenido.
       timer = setTimeout(() => {
         const st = useMusicStore.getState()
         const el = playerRef.current as unknown as HTMLMediaElement | null
-        if (!useAudioRef.current || !el) return
+        if (!useAudioRef.current || !el || !st.isPlaying) return
+        const stuck = !el.paused && el.currentTime - t0 < 0.5
         if (eqActiveNowRef.current) {
-          // Con ecualizador: se rearma si el sistema de audio quedó detenido o si Android avisó
-          // un cambio real de salida (Bluetooth/audífonos), que deja el sonido en la salida vieja
-          if (!force && !equalizerStalled()) return
+          // Con ecualizador: se rearma solo si su sistema de audio quedó detenido de verdad
+          if (!equalizerStalled() && !stuck) return
           pendingSeekRef.current = st.played
           resetEqualizer()
           setEqEpoch((n) => n + 1)
-        } else if (st.isPlaying && !el.paused && el.currentTime - t0 < 0.3) {
-          // Sin ecualizador: solo si quedó pegado (no avanzó)
+        } else if (stuck) {
           el.pause()
           el.play().catch(() => {})
+        } else if (el.paused) {
+          el.play().catch(() => {})
         }
-      }, 1200)
+      }, 3500)
     }
     const onNativeRoute = () => onRouteChange(true)
     // El navegador avisa cambios de dispositivos (también micrófonos, y al volver a la app los que

@@ -112,7 +112,8 @@ if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event(AV_EVENT))
     }
   }
-  window.addEventListener('cpn-audio-route', () => setTimeout(check, 800))
+  // (el Bluetooth tarda 1-2 s en quedar activo: se revisa varias veces)
+  window.addEventListener('cpn-audio-route', () => [800, 2500, 6000].forEach((ms) => setTimeout(check, ms)))
   setInterval(check, 5000)
 }
 
