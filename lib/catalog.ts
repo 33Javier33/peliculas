@@ -483,3 +483,28 @@ export async function findTrackInfo(artist: string, title: string) {
   const a = found.data.find((x) => normName(x.name) === wanted) ?? found.data[0]
   return a ? { album: null, artist: { id: a.id, name: a.name } } : null
 }
+
+/**
+ * ¿Es una canción de verdad? (Historia del artista: lo «entre comillas» puede ser un programa,
+ * una lista, un festival…). Sí, si Deezer tiene una canción con ese título del artista de la
+ * página o de un artista nombrado en el mismo párrafo. null = no se pudo comprobar.
+ */
+export async function isRealSong(title: string, artist: string, context: string): Promise<boolean | null> {
+  const clean = (s: string) => normName(s.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))
+  const want = clean(title)
+  if (!want) return false
+  const ctx = ` ${normName(context)} `
+  const me = normName(artist)
+  type Hit = { title: string; title_short?: string; artist: DzArtist }
+  let list: Hit[]
+  try {
+    list = (await deezer<{ data: Hit[] }>(`/search/track?q=${encodeURIComponent(`track:"${title}"`)}&limit=50`, 7 * 86400)).data ?? []
+  } catch {
+    return null
+  }
+  return list.some((t) => {
+    if (clean(t.title_short || t.title) !== want && clean(t.title) !== want) return false
+    const a = normName(t.artist.name)
+    return a === me || (a.length > 2 && ctx.includes(` ${a} `))
+  })
+}

@@ -1,6 +1,8 @@
 // Información de artistas y discos desde Wikipedia (español y, si no hay, inglés).
 // Sin clave. Se comprueba que el artículo sea del artista o disco correcto antes de mostrarlo.
 
+import { isRealSong } from '@/lib/catalog'
+
 const WIKI = process.env.WIKI_BASE || 'https://{lang}.wikipedia.org'
 const UA = 'CarlosPNautoInteractive/1.0 (https://peliculas-neon.vercel.app)'
 
@@ -299,6 +301,26 @@ export async function getArtistArticle(name: string): Promise<ArtistArticle | nu
     cur.paras.push(markParagraph(t, uniq, knownRe))
   }
   if (cur.title || cur.paras.length) sections.push(cur)
+
+  // Lo «entre comillas» que no es un enlace de Wikipedia a una canción se comprueba en el catálogo:
+  // si no es una canción (un programa, una lista, un festival…) queda como texto normal
+  const confirmed = new Set(uniq.filter((x) => x.k === 'song').map((x) => x.v.toLowerCase()))
+  const toCheck = new Map<string, string>()
+  for (const sec of sections)
+    for (const para of sec.paras) {
+      const ctx = para.map((x) => (typeof x === 'string' ? x : x.v)).join('')
+      for (const x of para) if (typeof x !== 'string' && x.k === 'song' && !confirmed.has(x.v.toLowerCase()) && !toCheck.has(x.v)) toCheck.set(x.v, ctx)
+    }
+  const verdict = new Map<string, boolean | null>()
+  const names = Array.from(toCheck.keys()).slice(0, 60)
+  for (let i = 0; i < names.length; i += 8)
+    await Promise.all(names.slice(i, i + 8).map(async (n) => verdict.set(n, await isRealSong(n, found.title, toCheck.get(n) || '').catch(() => null))))
+  for (const sec of sections)
+    sec.paras = sec.paras.map((para) =>
+      // (más de 60: las que no se alcanzaron a comprobar también quedan como texto)
+      para.map((x) => (typeof x !== 'string' && x.k === 'song' && toCheck.has(x.v) && (verdict.get(x.v) === false || !verdict.has(x.v)) ? `«${x.v}»` : x))
+    )
+
   return {
     title: found.title,
     lang,
