@@ -154,13 +154,36 @@ interface MusicActions {
 
 type MusicStore = MusicState & MusicActions
 
+/**
+ * «Artista - Canción»: separa en el primer guion que NO está dentro de un paréntesis o corchete.
+ * («Hellraiser (30th Anniversary Edition - Official Animated Video)» no tiene artista en el
+ * título: antes se cortaba ahí y la canción quedaba como «Official Animated Video)»)
+ */
+export function splitTitle(title: string): { artist?: string; song: string } {
+  let depth = 0
+  for (let i = 0; i < title.length; i++) {
+    const c = title[i]
+    if (c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && /[-–—|]/.test(c) && title[i - 1] === ' ' && title[i + 1] === ' ') {
+      const artist = title.slice(0, i).trim()
+      const song = title.slice(i + 1).trim()
+      if (artist && song) return { artist, song }
+    }
+  }
+  return { song: title }
+}
+
 // Heuristics: extract artist and album from a YouTube music video's title/channel.
 // Titles usually look like: "Artist - Song (Official Video) [Album Name]"
 //                         | "Artist | Song - Album"
 //                         | "Song - Artist" (less common)
 export function parseTrackMeta(video: MusicVideo): { artist: string; album?: string } {
   const rawTitle = video.title || ''
-  const channel = (video.channelTitle || '').replace(/\s*-?\s*(Topic|VEVO|Official)\s*$/i, '').trim()
+  const rawChannel = video.channelTitle || ''
+  let channel = rawChannel.replace(/\s*-?\s*(Topic|VEVO|Official)\s*$/i, '').trim()
+  // Canales VEVO van todo junto: «OzzyOsbourneVEVO» → «Ozzy Osbourne»
+  if (/vevo$/i.test(rawChannel) && !/\s/.test(channel)) channel = channel.replace(/([a-z])([A-Z])/g, '$1 $2')
 
   // Canciones del catálogo de álbumes ya traen su álbum
   let album: string | undefined = video.album
@@ -177,11 +200,8 @@ export function parseTrackMeta(video: MusicVideo): { artist: string; album?: str
   }
 
   let artist = channel
-  const dashSplit = rawTitle.split(/\s[-–—|]\s/)
-  if (dashSplit.length >= 2) {
-    const candidate = dashSplit[0].trim()
-    if (candidate.length > 0 && candidate.length < 60) artist = candidate
-  }
+  const split = splitTitle(rawTitle)
+  if (split.artist && split.artist.length < 60) artist = split.artist
   if (!artist) artist = channel || 'Desconocido'
 
   return { artist, album }

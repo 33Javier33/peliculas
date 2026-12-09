@@ -58,7 +58,7 @@ import {
   ListPlus,
   Quote,
 } from 'lucide-react'
-import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
+import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 
 function formatTime(seconds: number): string {
@@ -274,7 +274,7 @@ export default function NowPlayingSheet({
   const isSaved = isLive ? favoriteRadios.some((t) => t.id === video.id) : trackLiked
   const artist = isLive ? video.channelTitle : parseTrackMeta(video).artist || video.channelTitle
   // "Artista - Canción" → título solo con la canción (las radios conservan su nombre)
-  const songTitle = isLive ? video.title : video.title.replace(/^[^-–]+[-–]\s*/, '') || video.title
+  const songTitle = isLive ? video.title : splitTitle(video.title).song || video.title
   const value = dragValue ?? played
   const elapsed = value * duration
   const isLast = currentIndex >= queue.length - 1

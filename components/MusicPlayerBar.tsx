@@ -39,7 +39,7 @@ import {
   Minimize2,
 } from 'lucide-react'
 import YoutubePlayer from '@/components/YoutubePlayer'
-import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
+import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import type { AudioCandidate } from '@/lib/audio-sources'
 import { loadAudioCandidates, loadWebCandidates, orderCandidates, audioSourcesDown, resetAudioDown, forgetAudio } from '@/lib/audio-candidates'
@@ -558,7 +558,14 @@ export default function MusicPlayerBar() {
     inlineOpenedAtRef.current = start
     // App de Android: la imagen del video la da el teléfono y la canción sigue sonando tal cual
     // (sin traspaso de sonido: nunca hay corte). Si no carga, el video de YouTube de siempre
-    setInline({ id, start, native: !!syncedVideoUrl(id) && useAudioRef.current })
+    const native = !!syncedVideoUrl(id) && useAudioRef.current
+    // App: el video siempre es el de la app (pegado a la canción), nunca el de YouTube
+    if (!native && isNativeApp()) {
+      setTvNotice('El video de esta canción no está disponible')
+      window.setTimeout(() => setTvNotice(null), 5000)
+      return
+    }
+    setInline({ id, start, native })
   }, [])
   /** La imagen del teléfono no cargó: el video de YouTube (con el traspaso de sonido de antes) */
   const nativeVideoFailed = useCallback(() => {
@@ -992,10 +999,13 @@ export default function MusicPlayerBar() {
       // (Antes se buscaba otra subida de la canción: casi nunca ayudaba y demoraba cada canción)
       const st = useMusicStore.getState()
       if (st.queue[st.currentIndex]?.id !== id) return
+      // App: nunca el reproductor de YouTube (sonaba mal y fallaba al bloquear o salir). Se busca
+      // otra subida de la misma canción cuyo audio sí se pueda obtener; si no hay, la siguiente
+      if (isNativeApp()) return void tryAlternativeOrSkip(id)
       if (document.visibilityState === 'hidden') skipUnplayable(id)
       else setAudioFailedIds((prev) => new Set(prev).add(id))
     },
-    [tryAlternative, skipUnplayable]
+    [tryAlternative, tryAlternativeOrSkip, skipUnplayable]
   )
 
   useEffect(() => {
@@ -2333,7 +2343,10 @@ export default function MusicPlayerBar() {
     // Otra canción: suena su audio hasta que su video arranque
     videoOwnsRef.current = false
     if (!id) return setInline(null)
-    setInline({ id, start: 0, place: inlineRef.current.place, native: !!syncedVideoUrl(id) && useAudioRef.current })
+    const native = !!syncedVideoUrl(id) && useAudioRef.current
+    // (App: si la nueva no tiene el video de la app, vuelve a la carátula; nunca YouTube)
+    if (!native && isNativeApp()) return setInline(null)
+    setInline({ id, start: 0, place: inlineRef.current.place, native })
   }, [currentId]) // eslint-disable-line react-hooks/exhaustive-deps
   // Al minimizar el reproductor con el video puesto: el video no se pierde. Si se ve en la TV, se
   // abre la ventana de videos (lo que va en la TV, su tiempo y los que siguen en la cola); si se ve
@@ -3723,7 +3736,9 @@ function durationSeconds(d?: string): number {
 /** Otra subida de la misma canción (duración parecida) que no se haya probado. */
 async function findAlternativeId(track: MusicVideo, tried: Set<string>): Promise<string | null> {
   try {
-    const q = `${track.title.replace(/\(.*?\)|\[.*?\]/g, '').trim()} ${track.title.includes(track.channelTitle) ? '' : track.channelTitle}`.trim()
+    // (con el artista limpio: «OzzyOsbourneVEVO» → «Ozzy Osbourne»)
+    const who = parseTrackMeta(track).artist
+    const q = `${track.title.replace(/\(.*?\)|\[.*?\]/g, '').trim()} ${track.title.toLowerCase().includes(who.toLowerCase()) ? '' : who}`.trim()
     const res = await fetch(`/api/youtube/music?q=${encodeURIComponent(q)}`)
     const data = (await res.json()) as { videos?: MusicVideo[] }
     const want = durationSeconds(track.duration)
@@ -3731,7 +3746,7 @@ async function findAlternativeId(track: MusicVideo, tried: Set<string>): Promise
     // Solo la misma canción del mismo artista: si no aparece, mejor saltarla que poner otra
     const meta = parseTrackMeta(track)
     const artist = track.pending?.artist || meta.artist || track.channelTitle
-    const song = track.pending?.title || track.title.replace(/^[^-–]+[-–]\s*/, '') || track.title
+    const song = track.pending?.title || splitTitle(track.title).song || track.title
     const best = bestTrack(
       options.map((v) => ({ id: v.id, title: v.title, channel: v.channelTitle, seconds: durationSeconds(v.duration) })),
       artist,
