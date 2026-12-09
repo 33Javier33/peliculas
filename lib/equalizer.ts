@@ -22,7 +22,19 @@ export const LEVELER_MAKEUP = 1.3
  * bajaba la mitad y en canciones fuertes la señal pasaba el máximo: eso se oía como un
  * chisporroteo ("radio que pierde la señal").
  */
-export const headroom = (gains: number[], on: boolean) => (on ? Math.pow(10, -Math.max(0, ...gains) / 20) : 1)
+export const headroom = (gains: number[], on: boolean) => (on ? loudnessMatch(Math.max(0, ...gains), gains) : 1)
+
+/**
+ * Mismo volumen que sin ecualizador: lo que suben y bajan las bandas se compensa (la curva se
+ * centra) y lo más alto queda en +3 dB como máximo; el limitador final evita que sature. Antes se
+ * bajaba todo lo que subía la banda más alta: sonaba más bajo y el cambio casi no se notaba.
+ */
+const MAX_BOOST_DB = 3
+function loudnessMatch(peakDb: number, gains: number[]): number {
+  const mean = gains.reduce((a, b) => a + b, 0) / Math.max(1, gains.length)
+  const shift = peakDb - mean > MAX_BOOST_DB ? MAX_BOOST_DB - peakDb : -mean
+  return Math.pow(10, Math.min(6, shift) / 20)
+}
 
 /**
  * Margen exacto: las bandas vecinas se suman (Graves +7 y Medios graves +4 dan más de +7 cerca
@@ -57,7 +69,7 @@ export function exactHeadroom(gains: number[], on: boolean): number {
     })
     let peak = 1
     for (let k = 0; k < N; k++) peak = Math.max(peak, total[k])
-    return 1 / peak
+    return loudnessMatch(20 * Math.log10(peak), gains)
   } catch {
     return headroom(gains, on)
   }

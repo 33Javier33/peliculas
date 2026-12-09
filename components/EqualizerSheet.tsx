@@ -29,7 +29,7 @@ export default function EqualizerSheet() {
         <SheetHandle />
         <div className="flex items-center gap-3">
           <SlidersHorizontal className="w-5 h-5 text-violet-300" />
-          <p className="flex-1 flex items-center gap-2 text-white font-bold font-display">Ecualizador <HelpTip title="Ecualizador" text="Cambia el sonido (más graves, voces…). En la app de Android lo hace el teléfono y solo baja bandas, así nunca satura: si suena más bajo, sube un poco el volumen. «Normal» deja el sonido tal cual." /></p>
+          <p className="flex-1 flex items-center gap-2 text-white font-bold font-display">Ecualizador <HelpTip title="Ecualizador" text="Cambia el sonido (más graves, voces…). Mantiene el mismo volumen que sin ecualizador: lo que sube y lo que baja se compensan, y un limitador evita que sature. «Normal» deja el sonido tal cual." /></p>
           {/* Interruptor */}
           <button
             role="switch"
@@ -54,7 +54,7 @@ export default function EqualizerSheet() {
               ? 'Lo aplica la app a la canción que suena.'
               : 'La app ecualiza los discos de archive.org, tu música descargada y las canciones de YouTube de la app.'
             : native === 'ok'
-            ? 'Lo aplica el teléfono con su ecualizador liviano: solo baja bandas, así nunca satura ni chisporrotea. Si suena más bajo, sube un poco el volumen.'
+            ? 'Lo aplica el teléfono con su ecualizador liviano, con el mismo volumen que sin ecualizar y un limitador para que no sature.'
             : native === 'busy'
               ? 'Otra app de ecualizador del teléfono tiene el control del sonido. Ciérrala o desactívala para usar este.'
               : native === 'unsupported'

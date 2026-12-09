@@ -26,6 +26,8 @@ object NativeEq {
     private val APP_FREQS = doubleArrayOf(60.0, 230.0, 910.0, 3600.0, 14000.0)
     private const val BANDS = 10
     private const val PRIORITY = 1000
+    // Lo máximo que sube una banda del ecualizador liviano (dB)
+    private const val MAX_BOOST = 3.0
 
     private var dp: DynamicsProcessing? = null
     private var eq: Equalizer? = null
@@ -163,8 +165,10 @@ object NativeEq {
             eq = null
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return applyDp(on, gains, leveler, withEq = true) else throw e
         }
+        // Android 9+: limitador final (y el nivelador si está activado), sin ecualizador por
+        // frecuencias (eso era lo pesado): las bandas que suben nunca pasan del máximo
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (on && leveler) applyDp(true, gains, true, withEq = false)
+            if (on) runCatching { applyDp(true, gains, leveler, withEq = false) }.onFailure { runCatching { dp?.release() }; dp = null }
             else dp?.setEnabled(false)
         }
         return r
@@ -229,10 +233,15 @@ object NativeEq {
         val range = e.bandLevelRange
         val n = e.numberOfBands.toInt()
         val levels = DoubleArray(n) { b -> gainAt(e.getCenterFreq(b.toShort()) / 1000.0, gains) }
-        // Solo bajar: la banda más alta queda en 0 dB (nunca satura)
-        val peak = max(0.0, levels.maxOrNull() ?: 0.0)
+        // Mismo volumen que sin ecualizador: la curva se centra (lo que sube y lo que baja se
+        // compensan) y lo más alto queda en +3 dB como máximo. Antes solo bajaba (la banda más alta
+        // en 0 y el resto hasta -7 dB): todo sonaba más bajo y el cambio casi no se notaba. Lo que
+        // pase del máximo lo controla el limitador (applySoft), así no satura.
+        val mean = levels.average()
+        val top = levels.maxOrNull() ?: 0.0
+        val shift = if (top - mean > MAX_BOOST) MAX_BOOST - top else -mean
         for (b in 0 until n) {
-            val mb = ((levels[b] - peak) * 100).toInt().coerceIn(range[0].toInt(), 0)
+            val mb = ((levels[b] + shift) * 100).toInt().coerceIn(range[0].toInt(), range[1].toInt())
             e.setBandLevel(b.toShort(), mb.toShort())
         }
         e.setEnabled(true)
