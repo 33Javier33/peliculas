@@ -2,7 +2,10 @@ package cl.carlospnauto.app
 
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import kotlin.math.ln
 import kotlin.math.max
@@ -32,6 +35,50 @@ object NativeEq {
     private var lastKey = ""
     private var lastResult = ""
 
+    // Lo que el usuario eligió (aunque ahora esté apagado por estar en pausa). Al dar play desde la
+    // notificación, los audífonos o el widget con la app en segundo plano, la página está dormida y
+    // tardaba en volver a prender el ecualizador: la música partía sin él y al entrar a la app
+    // cambiaba el sonido. Ahora el teléfono lo prende él mismo justo antes de que suene.
+    private const val PREFS = "cpn-eq"
+    private var wanted: String? = null
+    private var wantedLoaded = false
+    private val main = Handler(Looper.getMainLooper())
+    private val idleOff = Runnable { idleRelease() }
+
+    private fun loadWanted(c: Context?) {
+        if (wantedLoaded || c == null) return
+        wantedLoaded = true
+        wanted = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("wanted", null)
+    }
+
+    private fun saveWanted(c: Context?, json: String?) {
+        if (wanted == json) return
+        wanted = json
+        c?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.apply { if (json == null) remove("wanted") else putString("wanted", json) }?.apply()
+    }
+
+    /** Va a empezar a sonar música de la app: el ecualizador elegido se prende ANTES del sonido */
+    @Synchronized
+    fun playStarting(c: Context?) {
+        main.removeCallbacks(idleOff)
+        loadWanted(c)
+        val w = wanted ?: return
+        // Ya está prendido con eso (el mismo ajuste no se vuelve a aplicar: sonaría un chasquido)
+        if (lastKey.startsWith("true|") && lastResult == "ok") return
+        applyInternal(w)
+    }
+
+    /** La música del teléfono quedó en pausa: a los 30 s se suelta (no toca el sonido de otras apps) */
+    fun playPaused() {
+        main.removeCallbacks(idleOff)
+        main.postDelayed(idleOff, 30_000)
+    }
+
+    @Synchronized
+    private fun idleRelease() {
+        if (lastKey.startsWith("true|")) release()
+    }
+
     /** Ganancia (dB) en una frecuencia, interpolando las 5 bandas en escala logarítmica */
     private fun gainAt(hz: Double, gains: DoubleArray): Double {
         if (hz <= APP_FREQS.first()) return gains.first()
@@ -51,11 +98,23 @@ object NativeEq {
     private val CUTOFFS = DoubleArray(BANDS) { 20.0 * 1000.0.pow((it + 1).toDouble() / BANDS) }
 
     /**
-     * {"on":bool, "gains":[5 dB], "leveler":bool} → "ok" | "unsupported" | "busy" (otra app de
-     * ecualizador tiene el control)
+     * Desde la página: {"on":bool, "gains":[5 dB], "leveler":bool, "want":bool} → "ok" |
+     * "unsupported" | "busy" (otra app de ecualizador tiene el control). "want": lo elegido por el
+     * usuario; "on": si se aplica ahora (en pausa larga va false aunque want sea true).
      */
     @Synchronized
-    fun apply(json: String): String {
+    fun apply(json: String, c: Context? = null): String {
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return "unsupported"
+        loadWanted(c)
+        if (o.has("want")) {
+            if (o.optBoolean("want")) saveWanted(c, JSONObject().put("on", true).put("gains", o.optJSONArray("gains")).put("leveler", o.optBoolean("leveler")).toString())
+            else saveWanted(c, null)
+        }
+        if (o.optBoolean("on")) main.removeCallbacks(idleOff)
+        return applyInternal(json)
+    }
+
+    private fun applyInternal(json: String): String {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return "unsupported"
         val on = o.optBoolean("on")
         val arr = o.optJSONArray("gains")

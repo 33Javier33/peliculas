@@ -177,7 +177,7 @@ export function hasNativeEq(): boolean {
 }
 
 export type NativeEqStatus = 'ok' | 'busy' | 'unsupported'
-export function applyNativeEq(state: { on: boolean; gains: number[]; leveler: boolean }): NativeEqStatus {
+export function applyNativeEq(state: { on: boolean; gains: number[]; leveler: boolean; want?: boolean }): NativeEqStatus {
   const n = getNative() as (CPNNativeBridge & { eqNative?: (json: string) => string }) | null
   try {
     const r = n?.eqNative?.(JSON.stringify(state))

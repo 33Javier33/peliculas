@@ -499,6 +499,8 @@ class MainActivity : AppCompatActivity() {
          * [fromScreen]: lo pidió una pantalla de la app (widget): la recuperación la hace esa pantalla.
          */
         fun play(c: android.content.Context, fromScreen: Boolean = false) {
+            // El ecualizador elegido se prende antes de que suene (la página puede estar dormida)
+            NativeEq.playStarting(c.applicationContext)
             // Ya suena (o está en pausa) en el reproductor del teléfono: sigue ahí, al instante
             if (NativeResume.active) {
                 NativeResume.resume()

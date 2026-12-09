@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useEqStore } from '@/store/eqStore'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import { artistGenres } from '@/lib/artist-radio'
@@ -32,26 +32,44 @@ export function presetForGenres(genres: string[]): { id: string; label: string }
 
 const artistOf = (t: MusicVideo) => (parseTrackMeta(t).artist || t.channelTitle || '').trim()
 
+/** Segundo de la canción que suena (el reproductor lo pone en 0 al cambiar de canción) */
+function songPos(): number {
+  const st = useMusicStore.getState()
+  return st.duration > 0 ? st.played * st.duration : 0
+}
+
 /** Se monta una vez (en el reproductor) */
 export function useAutoEq() {
   const auto = useEqStore((s) => s.auto)
   const enabled = useEqStore((s) => s.enabled)
   const track = useMusicStore((s) => s.queue[s.currentIndex])
   const id = track?.id
+  const lastIdRef = useRef<string | null>(null)
   useEffect(() => {
     // (Las radios en vivo no cambian: tocan de todo)
     if (!auto || !enabled || !track || track.streamUrl) return
     const artist = artistOf(track)
     if (!artist) return
+    // Solo al empezar la canción: a mitad se notaba el cambio de sonido (p. ej. al volver a la app
+    // con la canción ya avanzada, después de que sonó en segundo plano). Ahí espera a la siguiente.
+    // (Al prender el automático sí cambia al momento: lo pidió el usuario)
+    const newSong = lastIdRef.current !== track.id
+    lastIdRef.current = track.id
+    if (newSong && songPos() > 6) return
     let alive = true
     artistGenres(artist)
       .then((g) => {
-        if (!alive || !useEqStore.getState().auto) return
+        if (!alive || !useEqStore.getState().auto || (newSong && songPos() > 10)) return
         const p = presetForGenres(g)
         // Sin género conocido: sonido normal (no se queda el de la canción anterior)
         useEqStore.getState().applyAuto(p?.id ?? 'flat', p ? p.label : null)
       })
       .catch(() => {})
+    // El género de la siguiente se busca ya: al empezar, el cambio es inmediato (sin esperar la red)
+    const st = useMusicStore.getState()
+    const next = st.queue[st.currentIndex + 1]
+    const nextArtist = next && !next.streamUrl ? artistOf(next) : ''
+    if (nextArtist) artistGenres(nextArtist).catch(() => {})
     return () => {
       alive = false
     }

@@ -98,6 +98,7 @@ object NativeResume {
         fromMs0 = fromMs
         cur = t
         playing = true
+        NativeEq.playStarting(c)
         askFocus()
         report(fromMs)
         val id = cleanId(t.optString("id"))
@@ -195,12 +196,14 @@ object NativeResume {
     fun pause() {
         playing = false
         if (prepared) runCatching { player?.takeIf { it.isPlaying }?.pause() }
+        NativeEq.playPaused()
         report()
         saveNow()
     }
 
     fun resume() {
         playing = true
+        NativeEq.playStarting(app)
         askFocus()
         if (!prepared) return report()
         runCatching { player?.start() }

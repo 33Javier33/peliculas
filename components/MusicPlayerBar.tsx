@@ -821,6 +821,7 @@ export default function MusicPlayerBar() {
   useAutoEq()
   const eqGains = useEqStore((s) => s.gains)
   const eqLeveler = useEqStore((s) => s.leveler)
+  const eqPreset = useEqStore((s) => s.preset)
   const [eqNativeBlocked, setEqNativeBlocked] = useState(false)
   const isNativeSrc = !!audioUrl?.startsWith('http://127.0.0.1')
   // (Los MP3 de otros sitios, como archive.org, no: si no dan permiso CORS el audio fallaba y se
@@ -839,7 +840,7 @@ export default function MusicPlayerBar() {
   const nativeEq = phoneEqAvailable && eqEngine === 'phone'
   // Al pasar al ecualizador de la app, el del teléfono se apaga
   useEffect(() => {
-    if (phoneEqAvailable && eqEngine === 'app') applyNativeEq({ on: false, gains: [0, 0, 0, 0, 0], leveler: false })
+    if (phoneEqAvailable && eqEngine === 'app') applyNativeEq({ on: false, gains: [0, 0, 0, 0, 0], leveler: false, want: false })
   }, [phoneEqAvailable, eqEngine])
   const eqActive = !nativeEq && eqEnabled && eqSafe && eqDoesSomething
   // Al cambiar la salida de sonido (audífonos ↔ parlante Bluetooth) se arma un <audio> nuevo
@@ -850,22 +851,32 @@ export default function MusicPlayerBar() {
   // Ecualizador del teléfono: activo solo mientras suena la música de la app
   // (Al pausar se apaga recién a los 30 s y al mover las barras se aplica cuando se detienen: cada
   // encendido o cambio del procesador de audio se oía como un chasquido)
+  // (want: lo elegido, aunque esté en pausa: el teléfono lo recuerda y lo prende solo antes de
+  // sonar cuando se da play desde la notificación, los audífonos o el widget con la página dormida)
+  const eqWasPlayingRef = useRef(isPlaying)
   useEffect(() => {
     if (!nativeEq) return
     const want = eqEnabled && eqDoesSomething
-    const t = setTimeout(
-      () => {
-        const on = want && isPlaying
-        const r = applyNativeEq({ on, gains: eqGains, leveler: eqLeveler })
-        if (on || !eqEnabled) {
-          useEqStore.getState().setNative(r)
-          useEqStore.getState().setApplies(r === 'ok')
-        }
-      },
-      want && !isPlaying ? 30000 : 180
-    )
+    const run = () => {
+      const on = want && isPlaying
+      const r = applyNativeEq({ on, gains: eqGains, leveler: eqLeveler, want })
+      if (on || !eqEnabled) {
+        useEqStore.getState().setNative(r)
+        useEqStore.getState().setApplies(r === 'ok')
+      }
+    }
+    // Al empezar a sonar: al instante (con espera, los primeros instantes sonaban sin ecualizador)
+    const starting = isPlaying && !eqWasPlayingRef.current
+    eqWasPlayingRef.current = isPlaying
+    // (Un preajuste, también el automático al empezar cada canción, va al instante; la espera es
+    // solo mientras se mueven las barras a mano)
+    if (starting || (isPlaying && eqPreset !== 'custom')) {
+      run()
+      return
+    }
+    const t = setTimeout(run, want && !isPlaying ? 30000 : 180)
     return () => clearTimeout(t)
-  }, [nativeEq, eqEnabled, eqDoesSomething, isPlaying, eqGains, eqLeveler])
+  }, [nativeEq, eqEnabled, eqDoesSomething, isPlaying, eqGains, eqLeveler, eqPreset])
 
   // Canción que no se puede reproducir: se salta para que la música siga fluida
   const [skipNotice, setSkipNotice] = useState<string | null>(null)

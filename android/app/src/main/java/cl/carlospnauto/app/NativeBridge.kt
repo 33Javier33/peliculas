@@ -165,7 +165,7 @@ class NativeBridge(private val context: Context) {
 
     /** Ecualizador hecho por Android (sin chisporroteo): {on, gains, leveler} → "ok" | "unsupported" | "busy" */
     @JavascriptInterface
-    fun eqNative(json: String): String = NativeEq.apply(json)
+    fun eqNative(json: String): String = NativeEq.apply(json, context.applicationContext)
 
     // ===== Descargas como música del teléfono (no se borran al desinstalar la app) =====
     /** Biblioteca de la otra app (PulsoMedia ↔ PulsoMusic) en este teléfono; "" si no está */
