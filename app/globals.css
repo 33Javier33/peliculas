@@ -811,3 +811,13 @@ html[data-theme] .cpn-play.cpn-play-main svg {
   fill: #fff !important;
   filter: none !important;
 }
+
+/* Barritas de «está sonando» (accesos rápidos, como en Spotify) */
+@keyframes cpn-bar {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+.cpn-bars > span { transform-origin: bottom; animation: cpn-bar 0.9s ease-in-out infinite; }
+.cpn-bars > span:nth-child(2) { animation-delay: -0.3s; animation-duration: 0.8s; }
+.cpn-bars > span:nth-child(3) { animation-delay: -0.6s; animation-duration: 1s; }
+.cpn-bars[data-paused] > span { animation-play-state: paused; }

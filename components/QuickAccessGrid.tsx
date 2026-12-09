@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Heart, ListMusic, Disc3, Play, Loader2 } from 'lucide-react'
+import { Heart, ListMusic, Disc3, Play, Pause, Loader2 } from 'lucide-react'
 import type { MusicVideo } from '@/lib/youtube-music'
 import { cachedJson } from '@/lib/client-cache'
 import { useMusicStore } from '@/store/musicStore'
@@ -12,7 +12,40 @@ import { useFollowStore } from '@/store/followStore'
 import { useLinksStore } from '@/store/linksStore'
 
 // Accesos rápidos (como en Spotify): Tus me gusta, tus playlists, artistas que sigues y discos
-// guardados, en dos columnas y lo más reciente primero
+// guardados, en dos columnas. Como en Spotify:
+// - Lo último que escuchaste va primero (no lo último que creaste o seguiste)
+// - Lo que está sonando (p. ej. Tus me gusta) se marca con barritas animadas y el nombre en color
+// - Tocar el acceso lo abre; el botón ▶ reproduce ahí mismo (y en lo que suena, pausa)
+
+const PLAYED_KEY = 'cpn-qa-played'
+function readPlayed(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+function markPlayed(key: string) {
+  try {
+    const m = readPlayed()
+    if (Date.now() - (m[key] || 0) < 60_000) return
+    m[key] = Date.now()
+    localStorage.setItem(PLAYED_KEY, JSON.stringify(m))
+  } catch {}
+}
+// Último acceso puesto a sonar desde aquí (para los artistas, cuya lista se arma aparte)
+let lastTile: string | null = null
+
+/** Barritas de «está sonando» */
+export function PlayingBars({ paused, className = '' }: { paused?: boolean; className?: string }) {
+  return (
+    <span className={`cpn-bars inline-flex items-end gap-[2px] h-3.5 ${className}`} data-paused={paused ? '' : undefined} aria-hidden>
+      <span className="w-[3px] h-full rounded-sm bg-current" />
+      <span className="w-[3px] h-full rounded-sm bg-current" />
+      <span className="w-[3px] h-full rounded-sm bg-current" />
+    </span>
+  )
+}
 type Tile = {
   key: string
   href: string
@@ -23,6 +56,9 @@ type Tile = {
   at: number
   /** Las canciones para reproducir ahí mismo (o cómo conseguirlas) */
   tracks: () => MusicVideo[] | Promise<MusicVideo[]>
+  /** Sus canciones (para saber si lo que suena viene de aquí); artistas: su nombre */
+  ids?: Set<string>
+  artist?: string
 }
 
 export default function QuickAccessGrid() {
@@ -33,10 +69,12 @@ export default function QuickAccessGrid() {
   const playlists = usePlaylistStore((s) => s.playlists)
   const artists = useFollowStore((s) => s.artists)
   const linkAlbums = useLinksStore((s) => s.albums)
+  const [played, setPlayed] = useState<Record<string, number>>({})
+  useEffect(() => setPlayed(readPlayed()), [])
 
   const tiles = useMemo(() => {
     const list: Tile[] = []
-    for (const p of playlists) list.push({ key: `p-${p.id}`, href: `/music/playlist/${p.id}`, title: p.name, image: p.tracks[0]?.thumbnail, icon: 'playlist', at: p.updatedAt, tracks: () => p.tracks })
+    for (const p of playlists) list.push({ key: `p-${p.id}`, href: `/music/playlist/${p.id}`, title: p.name, image: p.tracks[0]?.thumbnail, icon: 'playlist', at: p.updatedAt, tracks: () => p.tracks, ids: new Set(p.tracks.map((t) => t.id)) })
     for (const a of artists)
       list.push({
         key: `a-${a.id}`,
@@ -45,6 +83,7 @@ export default function QuickAccessGrid() {
         image: a.picture,
         round: true,
         at: (a as { followedAt?: number }).followedAt ?? 0,
+        artist: a.name,
         // Sus canciones más escuchadas (y las tuyas de ese artista primero)
         tracks: async () => {
           const d = await cachedJson<{ tracks?: MusicVideo[] }>(`/api/catalog/artist-tracks?id=${a.id}`, 6 * 3600_000)
@@ -55,7 +94,7 @@ export default function QuickAccessGrid() {
       })
     for (const a of savedAlbums) {
       const dz = a.id.match(/^deezer-(\d+)$/)?.[1]
-      list.push({ key: `s-${a.id}`, href: dz ? `/music/album/${dz}` : `/music/library?album=${encodeURIComponent(a.id)}`, title: a.title, image: a.cover, icon: 'disc', at: a.savedAt, tracks: () => a.tracks })
+      list.push({ key: `s-${a.id}`, href: dz ? `/music/album/${dz}` : `/music/library?album=${encodeURIComponent(a.id)}`, title: a.title, image: a.cover, icon: 'disc', at: a.savedAt, tracks: () => a.tracks, ids: new Set(a.tracks.map((t) => t.id)) })
     }
     for (const a of linkAlbums) {
       const dz = a.id.match(/^ytalb-(\d+)$/)?.[1]
@@ -66,70 +105,119 @@ export default function QuickAccessGrid() {
         image: a.cover,
         icon: 'disc',
         at: a.addedAt,
+        ids: new Set(a.trackIds),
         tracks: () => {
           const all = useLinksStore.getState().tracks
           return a.trackIds.map((id) => all.find((t) => t.id === id)).filter((t): t is MusicVideo => !!t)
         },
       })
     }
-    const seen = new Set<string>()
-    const top = list
-      .sort((a, b) => b.at - a.at)
-      .filter((t) => !seen.has(t.title.toLowerCase()) && seen.add(t.title.toLowerCase()))
-      .slice(0, liked.length ? 7 : 8)
+    const savedNow = useMusicStore.getState().saved
     const likedTile: Tile = {
       key: 'liked',
       href: '/music/me-gusta',
       title: 'Tus me gusta',
       icon: 'heart',
-      at: Infinity,
+      at: savedNow.reduce((m, t) => Math.max(m, t.savedAt || 0), 0),
       tracks: () => [...useMusicStore.getState().saved].sort((a, b) => b.savedAt - a.savedAt),
+      ids: new Set(savedNow.map((t) => t.id)),
     }
-    return liked.length ? [likedTile, ...top] : top
-  }, [liked.length, savedAlbums, playlists, artists, linkAlbums])
+    if (liked.length) list.push(likedTile)
+    // Lo último que sonó (o se creó/guardó) primero
+    const when = (t: Tile) => Math.max(played[t.key] || 0, t.at)
+    const seen = new Set<string>()
+    return list
+      .sort((a, b) => when(b) - when(a))
+      .filter((t) => !seen.has(t.title.toLowerCase()) && seen.add(t.title.toLowerCase()))
+      .slice(0, 8)
+  }, [liked, savedAlbums, playlists, artists, linkAlbums, played])
+
+  // ¿Qué acceso está sonando? (la canción actual es de ahí y casi toda la cola también)
+  const queue = useMusicStore((s) => s.queue)
+  const currentId = useMusicStore((s) => (s.isVisible ? s.queue[s.currentIndex]?.id : undefined))
+  const isPlaying = useMusicStore((s) => s.isPlaying)
+  const activeKey = useMemo(() => {
+    if (!currentId) return null
+    const cur = queue.find((t) => t.id === currentId)
+    let best: { key: string; score: number } | null = null
+    for (const t of tiles) {
+      let score = 0
+      if (t.ids) {
+        if (!t.ids.has(currentId)) continue
+        const n = queue.filter((q) => t.ids!.has(q.id)).length
+        score = n / Math.max(1, queue.length)
+        if (score < 0.6 && lastTile !== t.key) continue
+      } else if (t.artist && cur) {
+        const want = t.artist.trim().toLowerCase()
+        const by = (q: MusicVideo) => `${q.channelTitle || ''} ${q.title}`.toLowerCase().includes(want)
+        if (!by(cur)) continue
+        score = queue.filter(by).length / Math.max(1, queue.length)
+        if (score < 0.6 && lastTile !== t.key) continue
+      } else continue
+      if (lastTile === t.key) score += 1
+      if (!best || score > best.score) best = { key: t.key, score }
+    }
+    return best?.key ?? null
+  }, [tiles, queue, currentId])
+  // Lo que suena pasa a ser lo «último escuchado»
+  useEffect(() => {
+    if (activeKey && isPlaying) markPlayed(activeKey)
+  }, [activeKey, isPlaying])
 
   const [busy, setBusy] = useState<string | null>(null)
   const playTile = async (t: Tile) => {
     if (busy) return
+    // El que ya suena: pausa o sigue (como en Spotify)
+    if (t.key === activeKey) {
+      useMusicStore.getState().togglePlay()
+      return
+    }
     setBusy(t.key)
     const list = await Promise.resolve(t.tracks()).catch(() => [] as MusicVideo[])
     setBusy(null)
     if (!list.length) return
     const st = useMusicStore.getState()
     if (st.shuffle) st.toggleShuffle()
+    lastTile = t.key
+    markPlayed(t.key)
     st.play(list, 0)
   }
 
   if (!mounted || tiles.length === 0) return null
   return (
     <section className="mb-9 grid grid-cols-2 gap-2">
-      {tiles.map((t) => (
-        <div key={t.key} className="relative flex items-center bg-surface-2/70 hover:bg-surface-2 rounded-md overflow-hidden min-w-0 h-14 transition-colors">
-          {/* La carátula y el nombre abren el disco, la playlist, el artista o Tus me gusta */}
-          <Link href={t.href} className="flex items-center gap-2.5 min-w-0 flex-1 h-full active:bg-white/10">
-            <span className={`relative w-14 h-14 shrink-0 flex items-center justify-center ${t.icon === 'heart' ? 'cpn-keep bg-gradient-to-br from-violet-600 to-cyan-300' : 'bg-surface-1'}`}>
-              {t.icon === 'heart' ? (
-                <Heart className="w-6 h-6 text-white fill-white" />
-              ) : t.image ? (
-                <Image src={t.image} alt="" fill sizes="56px" className={`object-cover ${t.round ? 'rounded-full scale-[0.82]' : ''}`} />
-              ) : t.icon === 'playlist' ? (
-                <ListMusic className="w-6 h-6 text-violet-300" />
-              ) : (
-                <Disc3 className="w-6 h-6 text-slate-500" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1 text-white text-[13px] font-bold leading-tight line-clamp-2">{t.title}</span>
-          </Link>
-          {/* Reproducir ahí mismo */}
-          <button
-            onClick={() => playTile(t)}
-            className="shrink-0 mr-1.5 w-9 h-9 rounded-full cpn-play bg-violet-500 text-white flex items-center justify-center shadow-md active:scale-95"
-            aria-label={`Reproducir ${t.title}`}
-          >
-            {busy === t.key ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-white ml-0.5" />}
-          </button>
-        </div>
-      ))}
+      {tiles.map((t) => {
+        const active = t.key === activeKey
+        return (
+          <div key={t.key} className={`group relative flex items-center rounded-md overflow-hidden min-w-0 h-14 transition-colors ${active ? 'bg-surface-2' : 'bg-surface-2/70 hover:bg-surface-2'}`}>
+            {/* Tocar abre el disco, la playlist, el artista o Tus me gusta */}
+            <Link href={t.href} className="flex items-center gap-2.5 min-w-0 flex-1 h-full active:bg-white/10" aria-current={active ? 'true' : undefined}>
+              <span className={`relative w-14 h-14 shrink-0 flex items-center justify-center ${t.icon === 'heart' ? 'cpn-keep bg-gradient-to-br from-violet-600 to-cyan-300' : 'bg-surface-1'}`}>
+                {t.icon === 'heart' ? (
+                  <Heart className="w-6 h-6 text-white fill-white" />
+                ) : t.image ? (
+                  <Image src={t.image} alt="" fill sizes="56px" className={`object-cover ${t.round ? 'rounded-full scale-[0.82]' : ''}`} />
+                ) : t.icon === 'playlist' ? (
+                  <ListMusic className="w-6 h-6 text-violet-300" />
+                ) : (
+                  <Disc3 className="w-6 h-6 text-slate-500" />
+                )}
+              </span>
+              <span className={`min-w-0 flex-1 text-[13px] font-bold leading-tight line-clamp-2 ${active ? 'text-violet-300' : 'text-white'}`}>{t.title}</span>
+              {/* Sonando ahora: barritas (quietas si está en pausa) */}
+              {active && <PlayingBars paused={!isPlaying} className="shrink-0 mr-1 text-violet-300" />}
+            </Link>
+            {/* Reproducir ahí mismo; en el que suena, pausar o seguir */}
+            <button
+              onClick={() => playTile(t)}
+              className={`shrink-0 mr-1.5 w-9 h-9 rounded-full cpn-play bg-violet-500 text-white flex items-center justify-center shadow-md active:scale-95 ${active ? '' : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100'}`}
+              aria-label={active ? (isPlaying ? `Pausar ${t.title}` : `Seguir ${t.title}`) : `Reproducir ${t.title}`}
+            >
+              {busy === t.key ? <Loader2 className="w-4 h-4 animate-spin" /> : active && isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white ml-0.5" />}
+            </button>
+          </div>
+        )
+      })}
     </section>
   )
 }
