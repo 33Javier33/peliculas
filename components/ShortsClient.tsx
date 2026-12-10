@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ArrowLeft, Heart, MessageCircle, Share2, MoreVertical, Play, Loader2, VolumeX, Volume2, EyeOff, X } from 'lucide-react'
+import { ArrowLeft, Heart, MessageCircle, Share2, MoreVertical, Play, Loader2, VolumeX, Volume2, EyeOff, X, Repeat1, ChevronsDown } from 'lucide-react'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import { useAppFlavor } from '@/lib/app-flavor'
 import { getNative, nativePrefetch, nativePrefetchVideo } from '@/lib/native'
@@ -21,6 +21,8 @@ import type { Short } from '@/lib/shorts'
 const SEEN_KEY = 'cpn-shorts-seen'
 const HIDDEN_KEY = 'cpn-shorts-hidden'
 const LIKED_KEY = 'cpn-shorts-liked'
+// Al terminar: pasar solo al siguiente (por defecto) o repetir el mismo
+const AUTO_KEY = 'cpn-shorts-auto'
 const H = 1280 // alto máximo de la imagen (vertical 720p)
 
 const readSet = (k: string): Set<string> => {
@@ -74,6 +76,22 @@ export default function ShortsClient() {
   const [comments, setComments] = useState<Short | null>(null)
   const [menu, setMenu] = useState<Short | null>(null)
   const [liked, setLiked] = useState<Set<string>>(new Set())
+  const [autoNext, setAutoNext] = useState(true)
+  const [autoHint, setAutoHint] = useState<string | null>(null)
+  useEffect(() => {
+    try {
+      setAutoNext(localStorage.getItem(AUTO_KEY) !== '0')
+    } catch {}
+  }, [])
+  const toggleAuto = () => {
+    const v = !autoNext
+    setAutoNext(v)
+    try {
+      localStorage.setItem(AUTO_KEY, v ? '1' : '0')
+    } catch {}
+    setAutoHint(v ? 'Al terminar pasa al siguiente' : 'Al terminar se repite')
+    setTimeout(() => setAutoHint(null), 1800)
+  }
   const scroller = useRef<HTMLDivElement>(null)
   const seeds = useRef<{ q: string; next?: string; done?: boolean }[]>([])
   const seedAt = useRef(0)
@@ -199,6 +217,11 @@ export default function ShortsClient() {
     const el = scroller.current
     if (el) el.scrollTo({ top: (active + 1) * el.clientHeight, behavior: 'smooth' })
   }
+  // Terminó el que se ve: al siguiente
+  const goNext = (i: number) => {
+    const el = scroller.current
+    if (el && i === active) el.scrollTo({ top: (i + 1) * el.clientHeight, behavior: 'smooth' })
+  }
   const share = (s: Short) => shareLink(s.title || 'Short', s.channel, `${location.origin}/shorts?v=${s.id}`).catch(() => {})
 
   const native = useMemo(() => (typeof window !== 'undefined' ? getNative()?.audioBase?.() || null : null), [])
@@ -209,7 +232,7 @@ export default function ShortsClient() {
         {list.map((s, i) => (
           <section key={s.id} className="relative h-full w-full snap-start snap-always flex items-center justify-center overflow-hidden">
             {Math.abs(i - active) <= 1 ? (
-              <ShortPlayer short={s} active={i === active && !musicOn && !comments} native={native} muted={muted} />
+              <ShortPlayer short={s} active={i === active && !musicOn && !comments} native={native} muted={muted} loop={!autoNext} onEnded={() => goNext(i)} />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={s.thumbnail} onError={thumbFallback} alt="" className="absolute inset-0 w-full h-full object-cover opacity-60" loading="lazy" />
@@ -266,11 +289,18 @@ export default function ShortsClient() {
           <ArrowLeft className="w-6 h-6" />
         </button>
         <h1 className="flex-1 text-white text-xl font-black font-display">Shorts</h1>
+        <button onClick={toggleAuto} className="pointer-events-auto h-11 px-2 flex items-center gap-1 text-white" aria-label={autoNext ? 'Pasa solo al siguiente: tocar para repetir cada Short' : 'Se repite: tocar para pasar solo al siguiente'} aria-pressed={autoNext}>
+          {autoNext ? <ChevronsDown className="w-6 h-6" /> : <Repeat1 className="w-6 h-6" />}
+          <span className="text-xs font-semibold">{autoNext ? 'Siguiente' : 'Repetir'}</span>
+        </button>
         <button onClick={() => setMuted((m) => !m)} className="pointer-events-auto w-11 h-11 flex items-center justify-center text-white" aria-label={muted ? 'Activar sonido' : 'Silenciar'}>
           {muted ? <VolumeX className="w-6 h-6" /> : <Volume2 className="w-6 h-6" />}
         </button>
       </div>
 
+      {autoHint && (
+        <p className="absolute top-[calc(env(safe-area-inset-top)+64px)] left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-4 py-2 text-white text-sm font-semibold pointer-events-none">{autoHint}</p>
+      )}
       {comments && (
         <div className="relative z-[130]">
           <CommentsSheet item={comments.id} ytId={comments.id} title={comments.title} artist={comments.channel} thumbnail={comments.thumbnail} isPlaying={false} onTogglePlay={() => setComments(null)} onClose={() => setComments(null)} />
@@ -313,7 +343,9 @@ function Action({ children, label, onClick, aria }: { children: React.ReactNode;
  * Un Short. App: el audio y la imagen los da el teléfono (como el video de las canciones), en
  * bucle y juntos. Web: el reproductor de YouTube. Tocar pausa o sigue.
  */
-function ShortPlayer({ short, active, native, muted }: { short: Short; active: boolean; native: string | null; muted: boolean }) {
+function ShortPlayer({ short, active, native, muted, loop, onEnded }: { short: Short; active: boolean; native: string | null; muted: boolean; loop: boolean; onEnded: () => void }) {
+  const endedRef = useRef(onEnded)
+  endedRef.current = onEnded
   const audio = useRef<HTMLAudioElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [paused, setPaused] = useState(false)
@@ -369,6 +401,26 @@ function ShortPlayer({ short, active, native, muted }: { short: Short; active: b
     setTimeout(() => setFlash(null), 600)
   }
 
+  // Web: el reproductor de YouTube avisa cuando termina (estado 0)
+  const frame = useRef<HTMLIFrameElement>(null)
+  useEffect(() => {
+    if (native || !active || loop) return
+    const on = (e: MessageEvent) => {
+      if (!/youtube\.com$/.test(new URL(e.origin).hostname) || e.source !== frame.current?.contentWindow) return
+      try {
+        const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data
+        if ((d?.event === 'onStateChange' && d.info === 0) || (d?.event === 'infoDelivery' && d.info?.playerState === 0)) endedRef.current()
+      } catch {}
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [native, active, loop])
+  const listen = () => {
+    try {
+      frame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: short.id }), '*')
+    } catch {}
+  }
+
   if (!native) {
     // Web: YouTube (solo el que está en pantalla, para que no suenen dos)
     return (
@@ -377,8 +429,10 @@ function ShortPlayer({ short, active, native, muted }: { short: Short; active: b
         <img src={short.thumbnail} onError={thumbFallback} alt="" className="absolute inset-0 w-full h-full object-cover" />
         {active && (
           <iframe
-            key={`${short.id}-${muted}`}
-            src={`https://www.youtube.com/embed/${short.id}?autoplay=1&playsinline=1&loop=1&playlist=${short.id}&controls=0&modestbranding=1&rel=0&mute=${muted ? 1 : 0}`}
+            ref={frame}
+            onLoad={listen}
+            key={`${short.id}-${muted}-${loop}`}
+            src={`https://www.youtube.com/embed/${short.id}?autoplay=1&playsinline=1&enablejsapi=1${loop ? `&loop=1&playlist=${short.id}` : ''}&controls=0&modestbranding=1&rel=0&mute=${muted ? 1 : 0}`}
             title={short.title}
             allow="autoplay; encrypted-media; picture-in-picture"
             className="absolute inset-0 w-full h-full"
@@ -397,12 +451,12 @@ function ShortPlayer({ short, active, native, muted }: { short: Short; active: b
         src={`${native}/cv/${short.id}?h=${H}`}
         muted
         playsInline
-        loop
+        loop={loop}
         preload="auto"
         onPlaying={() => setReady(true)}
         className="absolute inset-0 w-full h-full object-cover"
       />
-      <audio ref={audio} src={`${native}/yt/${short.id}`} loop preload="auto" />
+      <audio ref={audio} src={`${native}/yt/${short.id}`} loop={loop} preload="auto" onEnded={() => active && endedRef.current()} />
       {!ready && active && (
         <span className="absolute inset-0 flex items-center justify-center">
           <Loader2 className="w-9 h-9 text-white/80 animate-spin" />
