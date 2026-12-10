@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Home, MonitorPlay, Clapperboard, Music2, Radio, Tv, Library, ThumbsUp, Clock3, Search, Heart, Plus, Disc3, ListMusic, Settings } from 'lucide-react'
+import { Home, MonitorPlay, Clapperboard, Music2, Radio, Tv, Library, ThumbsUp, Clock3, Search, Heart, Plus, Disc3, ListMusic, Settings, Zap } from 'lucide-react'
 import { useMusicStore } from '@/store/musicStore'
 import { usePlaylistStore } from '@/store/playlistStore'
 import { useFollowStore } from '@/store/followStore'
@@ -63,6 +63,7 @@ function MainSide({ pathname, mounted }: { pathname: string; mounted: boolean })
     <nav className="px-3 pt-3">
       <Item href="/" icon={<Home className={ic} />} label="Principal" active={is('/')} />
       <Item href="/tube" icon={<MonitorPlay className={ic} />} label="PulsoTube" active={is('/tube')} />
+      <Item href="/shorts" icon={<Zap className={ic} />} label="Shorts" active={is('/shorts')} />
       <Item href="/peliculas" icon={<Clapperboard className={ic} />} label="Películas" active={is('/peliculas') || is('/movie') || is('/cine')} />
       <Item href="/music" icon={<Music2 className={ic} />} label="Música" active={is('/music')} />
       <Item href="/radio" icon={<Radio className={ic} />} label="En vivo" active={is('/radio')} />
@@ -122,6 +123,7 @@ function MusicSide({ pathname, mounted, musicOnly }: { pathname: string; mounted
       <nav className="rounded-xl bg-surface-1 p-2">
         <Item href="/music" icon={<Home className={ic} />} label="Inicio" active={pathname === '/music'} />
         <Item href="/music?buscar=1" icon={<Search className={ic} />} label="Buscar" />
+        <Item href="/shorts" icon={<Zap className={ic} />} label="Shorts" active={pathname.startsWith('/shorts')} />
         {!musicOnly && <Item href="/" icon={<MonitorPlay className={ic} />} label="Volver a PulsoMedia" />}
       </nav>
       <section className="rounded-xl bg-surface-1 p-2 flex-1 min-h-0">
