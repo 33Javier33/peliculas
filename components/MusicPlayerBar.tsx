@@ -2787,6 +2787,7 @@ export default function MusicPlayerBar() {
     return () => window.removeEventListener('cpn-open-cast', on)
   }, [canCast])
   // ===== Precarga de la imagen de los videos (como el audio) =====
+  // - Siempre: la imagen liviana de la canción que suena
   // - Reproductor abierto: la imagen de la canción que suena (al tocar «Video» aparece al instante)
   // - Viendo un video: la imagen del siguiente (pasa al siguiente video sin esperar)
   useEffect(() => {
@@ -2797,7 +2798,10 @@ export default function MusicPlayerBar() {
     const next = st.queue[st.currentIndex + 1]
     const t = window.setTimeout(() => {
       const curYt = cur && !cur.streamUrl && !cur.audioUrl ? ytIdOf(cur) : null
-      if ((isFullOpen || inline) && curYt) nativePrefetchVideo(curYt, h)
+      // La imagen liviana (arranque rápido del video) se deja lista siempre, aunque el reproductor
+      // esté cerrado: al tocar «Video» a mitad de canción aparece al instante
+      if (curYt && h > 360) nativePrefetchVideo(curYt, 360)
+      if ((isFullOpen || inline) && curYt) window.setTimeout(() => nativePrefetchVideo(curYt, h), h > 360 ? 1500 : 0)
       const nextYt = next && !next.streamUrl && !next.audioUrl ? ytIdOf(next) : null
       if (inline && nextYt) window.setTimeout(() => nativePrefetchVideo(nextYt, h), 4000)
     }, 1500)

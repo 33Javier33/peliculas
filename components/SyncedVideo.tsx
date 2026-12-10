@@ -111,18 +111,107 @@ export default function SyncedVideo({
   // Si la imagen no llega (señal débil), se reintenta una vez en calidad liviana antes de rendirse
   const [lite, setLite] = useState(false)
   useEffect(() => setLite(false), [videoId, quality])
-  const src = syncedVideoUrl(videoId, lite ? 'medium' : quality)
+  const target = syncedVideoUrl(videoId, lite ? 'medium' : quality)
+  // Arranque rápido (como YouTube): primero la imagen liviana (360p, carga al instante, también a
+  // mitad de canción) y, sin cortar, se cambia a la calidad elegida apenas está lista y pegada a la
+  // canción. Antes se esperaba la calidad alta desde el comienzo del video y tardaba mucho.
+  const fastSrc = syncedVideoUrl(videoId, 'medium')
+  const upgrade = !!target && !!fastSrc && target !== fastSrc
+  const [shown, setShown] = useState<string | null>(() => (upgrade ? fastSrc : target))
+  const [pending, setPending] = useState<string | null>(null)
+  const lastIdRef = useRef(videoId)
+  useEffect(() => {
+    // Otro video: de nuevo el arranque rápido. Otra calidad (mismo video): se prepara aparte y
+    // se cambia sin cortar la imagen
+    if (lastIdRef.current !== videoId || !shown) {
+      lastIdRef.current = videoId
+      setShown(upgrade ? fastSrc : target)
+      setPending(null)
+    } else if (target && target !== shown) setPending(target)
+    else setPending(null)
+  }, [videoId, target]) // eslint-disable-line react-hooks/exhaustive-deps
+  const src = shown
+  // Cada imagen arranca directo en el segundo de la canción (#t=…): no carga desde el comienzo
+  const startOf = useRef(new Map<string, string>())
+  const withStart = (u: string) => {
+    let v = startOf.current.get(u)
+    if (!v) {
+      const a = audioEl()
+      const t = a && isFinite(a.currentTime) ? a.currentTime + (u === shown ? 0.3 : 1.2) : 0
+      v = t > 1 ? `${u}#t=${t.toFixed(2)}` : u
+      startOf.current.set(u, v)
+      if (startOf.current.size > 6) startOf.current.delete(startOf.current.keys().next().value as string)
+    }
+    return v
+  }
+  const pendingRef = useRef<HTMLVideoElement>(null)
+  // La calidad elegida, preparada por detrás: cuando está pegada a la canción pasa a verse
+  useEffect(() => {
+    if (!pending) return
+    const v = pendingRef.current
+    if (!v) return
+    let good = 0
+    const giveUp = setTimeout(() => setPending(null), slowNet() ? 40000 : 25000)
+    const fail = () => setPending(null)
+    v.addEventListener('error', fail)
+    const tick = setInterval(() => {
+      const a = audioEl()
+      if (!a || v.readyState < 2 || document.visibilityState === 'hidden') return
+      if (a.paused) {
+        if (!v.paused) v.pause()
+        return
+      }
+      if (v.seeking) return
+      const d = v.currentTime - Math.max(0, a.currentTime - videoLag())
+      if (d < -0.35 || d > 4) {
+        try {
+          v.currentTime = a.currentTime + 1.2
+        } catch {}
+        good = 0
+        return
+      }
+      if (d > 0.1) {
+        // Adelantada: espera a la música
+        if (!v.paused) v.pause()
+        good = 0
+        return
+      }
+      if (v.paused) v.play()?.catch?.(() => {})
+      v.playbackRate = d < -0.04 ? 1.15 : 1
+      if (v.readyState >= 3 && Math.abs(d) <= 0.1) good++
+      else good = 0
+      // Pegada y fluida un momento: pasa a verse (la liviana se suelta)
+      if (good >= 4) {
+        clearInterval(tick)
+        v.playbackRate = 1
+        setShown(pending)
+        setPending(null)
+      }
+    }, 80)
+    return () => {
+      clearTimeout(giveUp)
+      clearInterval(tick)
+      v.removeEventListener('error', fail)
+    }
+  }, [pending])
+  // La liviana ya se ve: se empieza a preparar la elegida
+  useEffect(() => {
+    if (!ready || !upgrade || shown !== fastSrc || pending) return
+    const t = setTimeout(() => setPending(target), 600)
+    return () => clearTimeout(t)
+  }, [ready, upgrade, shown, fastSrc, target, pending])
 
   useEffect(() => {
-    setReady(false)
     const v = ref.current
+    // (La que viene de prepararse por detrás ya está cargada y pegada: se ve sin esperar)
+    setReady(!!v && v.readyState >= 2)
     if (!v || !src) return
     let failed = false
     const fail = () => {
       if (failed) return
       failed = true
       // Primer intento fallido: otra vez en 360p (pesa mucho menos); recién después se rinde
-      if (!lite && phoneVideoHeight(quality) > 360) setLite(true)
+      if (!lite && src !== fastSrc && phoneVideoHeight(quality) > 360) setLite(true)
       else failRef.current()
     }
     // Si no muestra imagen a tiempo, se usa el video de YouTube (las calidades altas tienen más margen)
@@ -225,7 +314,20 @@ export default function SyncedVideo({
           <Loader2 className="w-8 h-8 text-white/60 animate-spin" />
         </span>
       )}
-      <video ref={ref} src={src} muted playsInline preload="auto" className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`} aria-label="Video de la canción" />
+      {/* La que se ve y, debajo e invisible, la de mejor calidad preparándose */}
+      {[src, pending].filter((u): u is string => !!u).map((u) => (
+        <video
+          key={u}
+          ref={u === src ? ref : pendingRef}
+          src={withStart(u)}
+          muted
+          playsInline
+          preload="auto"
+          className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${u === src ? '' : 'opacity-0 pointer-events-none'}`}
+          aria-label={u === src ? 'Video de la canción' : undefined}
+          aria-hidden={u === src ? undefined : true}
+        />
+      ))}
       <div className={`absolute top-2 right-2 z-20 flex items-center gap-1.5 ${bare || (isFs && fsLocked) ? 'hidden' : ''}`}>
         <button
           onClick={() => setQOpen((o) => !o)}
