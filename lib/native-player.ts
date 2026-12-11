@@ -290,6 +290,9 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   }
 
   const posNow = () => {
+    // Al volver a la app la última lectura puede ser de hace minutos (página dormida): se pide
+    // la posición real al teléfono, para que nadie la lea vieja y lleve la canción atrás
+    if (performance.now() - stAt > 500 && performance.now() > seekingUntil) poll()
     if (!st) return 0
     let p = st.pos / 1000
     if (st.playing && !st.seeking && performance.now() > seekingUntil) p += ((performance.now() - stAt) / 1000) * rate

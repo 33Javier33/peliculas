@@ -1794,6 +1794,24 @@ export default function MusicPlayerBar() {
   // mientras el teléfono sigue sonando; cuando ya avanza, toma el segundo exacto del teléfono, este
   // se apaga y la página sube el volumen (antes el teléfono se pausaba y había un silencio)
   const silentRef = useRef<{ id: string; until: number; t0: number } | null>(null)
+  // Cambia cada vez que la posición la decide otro (el teléfono al abrir la app): los saltos que
+  // quedaron pendientes de antes ya no se aplican (volvían la canción unos segundos atrás)
+  const posGenRef = useRef(0)
+  // Tras tomar la canción del teléfono: segundo en que iba y cuándo (protección contra retrocesos)
+  const takeGuardRef = useRef<{ t: number; at: number; id: string } | null>(null)
+  // Último toque en la pantalla (si tocó, un salto atrás es suyo y no se corrige)
+  const lastTouchRef = useRef(0)
+  useEffect(() => {
+    const on = () => {
+      lastTouchRef.current = performance.now()
+    }
+    window.addEventListener('pointerdown', on, true)
+    window.addEventListener('keydown', on, true)
+    return () => {
+      window.removeEventListener('pointerdown', on, true)
+      window.removeEventListener('keydown', on, true)
+    }
+  }, [])
   const silentOn = () => !!silentRef.current && Date.now() < silentRef.current.until
   useEffect(() => {
     const el = playerRef.current
@@ -1907,10 +1925,25 @@ export default function MusicPlayerBar() {
           try {
             ms = Number((getNative() as unknown as { takeOver?: () => number } | null)?.takeOver?.() ?? -1)
           } catch {}
+          posGenRef.current++
           try {
-            if (ms > 0 && isFinite(el.duration) && ms / 1000 < el.duration - 1) el.currentTime = ms / 1000 + 0.1
+            if (ms > 0 && (!isFinite(el.duration) || ms / 1000 < el.duration - 1)) el.currentTime = ms / 1000 + 0.1
           } catch {}
+          if (ms > 0) takeGuardRef.current = { t: ms / 1000 + 0.1, at: performance.now(), id: cur.id }
           el.volume = st.isMuted ? 0 : st.volume
+        }
+      }
+      // Recién tomada del teléfono: nunca vuelve atrás de donde iba (algo viejo pendiente podía
+      // llevarla unos segundos antes de lo ya escuchado). Se vigila 10 s
+      const tg = takeGuardRef.current
+      if (tg && lastTouchRef.current > tg.at) takeGuardRef.current = null
+      else if (tg) {
+        const gone = (performance.now() - tg.at) / 1000
+        if (gone > 10 || !cur || cur.id !== tg.id) takeGuardRef.current = null
+        else if (!el.paused && !el.seeking && el.currentTime < tg.t + gone - 2.5) {
+          try {
+            el.currentTime = tg.t + gone
+          } catch {}
         }
       }
       // Ya suena: la tarjeta tocada deja de mostrar "cargando"
@@ -2109,8 +2142,13 @@ export default function MusicPlayerBar() {
     const since = pausedAtRef.current ? Date.now() - pausedAtRef.current : 0
     pausedAtRef.current = 0
     if (!el || since < 10000 || resumeReloadRef.current || el.ended) return
+    // Reproductor del teléfono: él mismo renueva la conexión (no hay que recargar nada)
+    if (nativePlayerOn()) return
+    // Pasando la canción desde el teléfono: la posición la da él
+    if (silentRef.current) return
     const src = el.currentSrc || el.src || ''
     const t = el.currentTime
+    const gen = posGenRef.current
     // Solo si es la MISMA canción que quedó en pausa: si entretanto cambió (por ejemplo al abrir la
     // app mientras sonaba el teléfono), el segundo era de otra canción y la nueva saltaba al final
     // y pasaba a la siguiente
@@ -2124,7 +2162,8 @@ export default function MusicPlayerBar() {
       'loadedmetadata',
       () => {
         try {
-          if (!isFinite(el.duration) || t < el.duration - 1) el.currentTime = t
+          // (Si entretanto el teléfono dio otra posición, no se vuelve a la vieja)
+          if (gen === posGenRef.current && (!isFinite(el.duration) || t < el.duration - 1)) el.currentTime = t
         } catch {}
         el.play()?.catch?.(() => {})
         setTimeout(done, 500)
@@ -2607,6 +2646,7 @@ export default function MusicPlayerBar() {
     const resumeFromPhone = (t: { id: string; ms: number; playing: boolean; title?: string; artist?: string; artwork?: string; silent?: boolean }) => {
       const st = useMusicStore.getState()
       const bare = t.id.replace(/^yta-/, '')
+      posGenRef.current++
       // Lo que sigue es otra canción (la del teléfono): no se «retoma la pausa» de la anterior
       pausedAtRef.current = 0
       pausedSrcRef.current = ''
@@ -2675,6 +2715,8 @@ export default function MusicPlayerBar() {
     // (v2: sabe hacer el paso en silencio)
     ;(window as unknown as { __cpnResume?: unknown }).__cpnResume = Object.assign(resumeFromPhone, { v: 2 })
     ;(window as unknown as { __cpnNativeAction?: (a: string) => void }).__cpnNativeAction = (a: string) => {
+      // Un salto pedido a propósito (notificación, reloj, audífonos) no se «corrige»
+      if (a !== 'play' && a !== 'pause') takeGuardRef.current = null
       const st = useMusicStore.getState()
       if (a === 'play') {
         st.setIsPlaying(true)
@@ -2685,9 +2727,13 @@ export default function MusicPlayerBar() {
         const t0 = el0?.currentTime ?? 0
         const id0 = st.queue[st.currentIndex]?.id
         const src0 = (el0?.currentSrc || '').replace(/\?.*$/, '')
+        const gen0 = posGenRef.current
         setTimeout(() => {
           const el = playerRef.current as unknown as HTMLMediaElement | null
           if (!useMusicStore.getState().isPlaying || !el) return
+          // Entretanto la canción pasó desde el teléfono (o la maneja el reproductor del teléfono):
+          // este respaldo tenía un segundo viejo
+          if (gen0 !== posGenRef.current || silentRef.current || nativePlayerOn()) return
           // Entretanto cambió la canción (al abrir la app sigue la del teléfono, o se pasó a otra):
           // este respaldo era para la anterior. Antes se aplicaba igual y llevaba la canción nueva
           // al segundo de la anterior (si era más corta, terminaba y pasaba a la siguiente)
