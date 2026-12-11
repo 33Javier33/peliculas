@@ -113,7 +113,7 @@ object NativePlayer {
         p.addListener(listener)
         exo = p
         runCatching {
-            enhancer = LoudnessEnhancer(p.audioSessionId).apply { enabled = false }
+            enhancer = LoudnessEnhancer(p.audioSessionId).apply { setEnabled(false) }
         }.onFailure { Log.w(TAG, "Sin LoudnessEnhancer: ${it.message}") }
         main.removeCallbacks(ticker)
         main.post(ticker)
@@ -429,8 +429,8 @@ object NativePlayer {
             runCatching {
                 if (gainDb > 0.2f) {
                     e.setTargetGain((gainDb * 100).toInt())
-                    e.enabled = true
-                } else e.enabled = false
+                    e.setEnabled(true)
+                } else e.setEnabled(false)
             }
         }
     }
