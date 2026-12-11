@@ -24,7 +24,7 @@ import {
   ChevronRight,
   Info,
   Watch,
-  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay } from 'lucide-react'
+  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer } from 'lucide-react'
 import { useEqStore, EQ_PRESETS } from '@/store/eqStore'
 import { useMusicStore } from '@/store/musicStore'
 import { useBlockStore } from '@/store/blockStore'
@@ -39,6 +39,7 @@ import { useHelpTips, setHelpTips } from '@/components/HelpTip'
 import { importSiblingLibrary, otherAppName } from '@/lib/sibling-library'
 import ShareAppButton from '@/components/ShareAppButton'
 import { userOffsetMs, setUserOffsetMs } from '@/lib/av-sync'
+import { readStartTimes, clearStartTimes, START_TIMES_EVENT, type StartTime } from '@/lib/start-timing'
 import { THEMES, getTheme, setTheme, type ThemeId } from '@/lib/theme'
 
 // Configuración: todo lo que se puede ajustar en la app, en un solo lugar.
@@ -159,6 +160,7 @@ export default function SettingsClient() {
           <VideoQualityRow />
           <LandLayoutRow />
           <AvSyncRow />
+          <StartSpeedRow />
           <Row icon={<Sparkles className="w-4 h-4" />} title="Audio en alta calidad" desc="Al escuchar con internet: la mejor calidad disponible, también los originales de archive.org (FLAC, MP3 320). Gasta más datos">
             <Switch on={audioBoost} onChange={(v) => useMusicStore.getState().setAudioBoost(v)} label="Audio en alta calidad" />
           </Row>
@@ -463,6 +465,57 @@ function AvSyncRow() {
         </button>
       </div>
     </Row>
+  )
+}
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`
+
+/** Velocidad de arranque: cuánto tardó en sonar cada canción (para comparar con otras apps) */
+function StartSpeedRow() {
+  const [list, setList] = useState<StartTime[]>([])
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const on = () => setList(readStartTimes())
+    on()
+    window.addEventListener(START_TIMES_EVENT, on)
+    return () => window.removeEventListener(START_TIMES_EVENT, on)
+  }, [])
+  const tapped = list.filter((x) => !x.auto)
+  const avg = (l: StartTime[]) => (l.length ? Math.round(l.reduce((a, x) => a + x.ms, 0) / l.length) : 0)
+  const fromNet = tapped.filter((x) => x.source === 'red')
+  const desc = !list.length
+    ? 'Toca una canción y vuelve aquí: verás cuánto tardó en sonar'
+    : `Al tocar una canción: ${tapped.length ? `${secs(avg(tapped))} en promedio (${tapped.length})` : 'sin datos aún'}${fromNet.length && fromNet.length !== tapped.length ? ` · sin precarga ${secs(avg(fromNet))}` : ''}`
+  return (
+    <>
+      <Row icon={<Timer className="w-4 h-4" />} title="Velocidad de arranque" desc={desc}>
+        {list.length > 0 && (
+          <button onClick={() => setOpen((o) => !o)} className="h-9 px-3 rounded-full bg-surface-2 text-xs text-slate-200 shrink-0" aria-expanded={open}>
+            {open ? 'Ocultar' : 'Ver'}
+          </button>
+        )}
+      </Row>
+      {open && (
+        <div className="px-4 pb-3 space-y-1.5">
+          {list.slice(0, 15).map((x) => (
+            <div key={x.at} className="flex items-baseline gap-2 text-xs">
+              <span className={`w-12 shrink-0 tabular-nums font-bold ${x.ms < 1500 ? 'text-emerald-400' : x.ms < 3500 ? 'text-amber-300' : 'text-rose-400'}`}>{secs(x.ms)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-slate-200">{x.title}</span>
+                <span className="block text-slate-500">
+                  {x.auto ? 'Pasó sola' : 'Tocada'}
+                  {x.source === 'precargada' && ' · ya estaba precargada'}
+                  {x.source === 'red' && ` · buscar audio ${x.resolvedCached ? 'guardado' : secs(x.resolveMs ?? 0)} · YouTube contestó en ${secs(x.netMs ?? 0)}`}
+                </span>
+              </span>
+            </div>
+          ))}
+          <button onClick={clearStartTimes} className="text-xs text-violet-300 font-semibold pt-1">
+            Borrar mediciones
+          </button>
+        </div>
+      )}
+    </>
   )
 }
 

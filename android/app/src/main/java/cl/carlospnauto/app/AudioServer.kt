@@ -929,6 +929,7 @@ object AudioServer {
         // Comienzo ya descargado: se entrega al instante desde la memoria
         val head = if (video || watch || castPart.isNotEmpty()) null else headOf(id)
         if (head != null && start < head.bytes.size && head.total > 0) {
+            if (start == 0L && !background) noteStart(id, "precargada", 0, false, 0)
             // Pedido hasta el final (o sin rango, como el reproductor del teléfono): se entrega el
             // comienzo guardado y, pegado, el resto desde YouTube. Antes se entregaba solo el
             // comienzo (~30 s) y el reproductor del teléfono creía que la canción terminaba ahí
@@ -945,8 +946,26 @@ object AudioServer {
         }
     }
 
-    private fun streamNet(id: String, start: Long, reqEnd: Long?, rangeHeader: String?, retry: Boolean, background: Boolean, video: Boolean, watch: Boolean, castPart: String): NanoHTTPD.Response {
+    // ===== Medición del arranque (Configuración → Velocidad de arranque) =====
+    // Por canción: de dónde salió el comienzo, cuánto tardó en sacar la dirección del audio (y si
+    // ya la tenía guardada) y cuánto tardó YouTube en contestar. Solo el primer pedido (byte 0)
+    private val starts = ConcurrentHashMap<String, String>()
+    private fun noteStart(id: String, source: String, resolveMs: Long, resolvedCached: Boolean, netMs: Long) {
+        starts[id] = org.json.JSONObject().apply {
+            put("source", source)
+            put("resolveMs", resolveMs)
+            put("resolvedCached", resolvedCached)
+            put("netMs", netMs)
+            put("at", System.currentTimeMillis())
+        }.toString()
+        if (starts.size > 40) starts.keys.firstOrNull()?.let { starts.remove(it) }
+    }
+    fun startInfo(id: String): String = starts[id] ?: ""
 
+    private fun streamNet(id: String, start: Long, reqEnd: Long?, rangeHeader: String?, retry: Boolean, background: Boolean, video: Boolean, watch: Boolean, castPart: String): NanoHTTPD.Response {
+        val measure = start == 0L && retry && !background && !video && !watch && castPart.isEmpty()
+        val hadResolved = measure && cache[id]?.let { System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000 } == true
+        val t0 = System.currentTimeMillis()
         val r = if (castPart.startsWith("m")) resolvePhoneVideo(id, castPart.drop(1).toIntOrNull() ?: 480, fresh = !retry)
             else if (castPart.isNotEmpty()) resolveCast(id, fresh = !retry).let { if (castPart == "v") it.video.r else it.audio.r }
             else if (watch) resolveWatch(id, fresh = !retry).first.let { if (it.mime == "muxed") Resolved(it.url, "video/mp4", it.userAgent, it.at) else it }
@@ -968,8 +987,9 @@ object AudioServer {
         }
         // Sin conexión con ese servidor de YouTube (se tardó o se cortó): se pide otra dirección del
         // audio (suele ser otro servidor) y se intenta otra vez
+        val t1 = System.currentTimeMillis()
         val code = try {
-            conn.responseCode
+            conn.responseCode.also { if (measure) noteStart(id, "red", t1 - t0, hadResolved, System.currentTimeMillis() - t1) }
         } catch (e: java.io.IOException) {
             conn.disconnect()
             if (!retry) throw e

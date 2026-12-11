@@ -20,6 +20,10 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface
     fun version(): String = BuildConfig.VERSION_NAME
 
+    /** Medición del arranque de una canción (JSON, o vacío si no se midió) */
+    @JavascriptInterface
+    fun startInfo(id: String): String = AudioServer.startInfo(id)
+
     /** Menú "Compartir" de Android (WhatsApp, Telegram, correo…) con un texto y su enlace */
     @JavascriptInterface
     fun share(text: String) {

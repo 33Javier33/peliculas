@@ -41,6 +41,7 @@ import {
 import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
+import { startTiming } from '@/lib/start-timing'
 import type { AudioCandidate } from '@/lib/audio-sources'
 import { loadAudioCandidates, loadWebCandidates, orderCandidates, audioSourcesDown, resetAudioDown, forgetAudio } from '@/lib/audio-candidates'
 import type { MusicVideo } from '@/lib/youtube-music'
@@ -580,6 +581,8 @@ export default function MusicPlayerBar() {
   // El video «solo imagen» se pega al audio de la canción
   useEffect(() => {
     ;(window as unknown as { __cpnAudioEl?: () => HTMLMediaElement | null }).__cpnAudioEl = () => playerRef.current as unknown as HTMLMediaElement | null
+    // Medición de la velocidad de arranque (Configuración)
+    startTiming()
   }, [])
   /** Del video a la canción, desde el mismo segundo (sin salir del reproductor) */
   const backToSong = useCallback((t?: number) => {
