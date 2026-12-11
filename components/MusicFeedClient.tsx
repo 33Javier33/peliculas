@@ -62,6 +62,8 @@ export default function MusicFeedClient() {
   const [native] = useState(() => typeof window !== 'undefined' && isNativeApp() && !!syncedVideoUrl('aaaaaaaaaaa'))
   const nativeRef = useRef(native)
   const adoptedRef = useRef(false)
+  // Se vuelve a revisar qué suena cuando termina el movimiento automático de la pantalla
+  const [recheck, setRecheck] = useState(0)
   // Mientras la pantalla se mueve sola (siguiendo lo que suena) no se cambia la canción por los
   // videos que pasan por el medio
   const autoScrollUntil = useRef(0)
@@ -122,28 +124,29 @@ export default function MusicFeedClient() {
     const v = videos[active]
     if (!v) return
     const st = useMusicStore.getState()
-    // Al abrir (o volver a) la sección con algo sonando: se sigue con ESO, en su video (antes se
-    // cortaba y se ponía el primero de la lista, como si se recargara)
+    // Al volver a la sección con uno de SUS videos sonando: se sigue con ese, en el mismo segundo
+    // (no se recarga desde el primero). Si suena otra cosa (una canción de la biblioteca, etc.),
+    // la sección toma el control: la música se cambia al video que se ve, con su sonido
     if (!adoptedRef.current) {
       adoptedRef.current = true
       const cur = st.isVisible ? st.queue[st.currentIndex] : null
       const curId = cur?.id.replace(/^yta-/, '') ?? ''
-      const idx0 = videos.findIndex((x) => x.id === curId)
-      // Lo que suena (o lo que quedó puesto de esta misma lista, aunque la app se haya recargado)
-      if (cur && (st.isPlaying || idx0 >= 0) && /^[A-Za-z0-9_-]{11}$/.test(curId)) {
-        const idx = idx0
-        if (idx >= 0) {
-          if (idx !== active) {
-            setActive(idx)
-            scrollToIndex(idx)
-          }
-          return
+      const idx0 = cur ? videos.findIndex((x) => x.id === curId) : -1
+      if (idx0 >= 0) {
+        if (idx0 !== active) {
+          setActive(idx0)
+          scrollToIndex(idx0)
         }
-        setVideos([{ id: curId, title: cur.title, channel: cur.channelTitle || '' }, ...videos.filter((x) => x.id !== curId)])
         return
       }
     }
-    if (performance.now() < autoScrollUntil.current && st.queue[st.currentIndex]?.id.replace(/^yta-/, '') !== v.id) return
+    // Mientras la pantalla se mueve sola no se cambia la canción; al terminar se revisa de nuevo
+    // (antes no se revisaba: quedaba a la vista un video mudo con la canción anterior sonando)
+    const wait = autoScrollUntil.current - performance.now()
+    if (wait > 0 && st.queue[st.currentIndex]?.id.replace(/^yta-/, '') !== v.id) {
+      const t = setTimeout(() => setRecheck((n) => n + 1), wait + 50)
+      return () => clearTimeout(t)
+    }
     if (st.queue[st.currentIndex]?.id.replace(/^yta-/, '') === v.id) {
       if (!st.isPlaying) st.setIsPlaying(true)
       return
@@ -152,7 +155,7 @@ export default function MusicFeedClient() {
     // (sin aleatorio: el orden es el del feed)
     st.play(items, active)
     st.setIsPlaying(true)
-  }, [native, active, videos, hydrated]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [native, active, videos, hydrated, recheck]) // eslint-disable-line react-hooks/exhaustive-deps
   // Cuando la canción termina, el reproductor pasa a la siguiente: el feed baja a ese video
   useEffect(() => {
     if (!native || !currentId) return
