@@ -489,8 +489,8 @@ function NativePlayerRows() {
     <>
       <Row
         icon={<Cpu className="w-4 h-4" />}
-        title="Reproductor del teléfono (beta)"
-        desc="La música suena directo en el teléfono, como NewPipe: sin cortes al bloquear o volver a la app, y la siguiente canción empieza sin silencio. Al cambiarlo, el reproductor se reinicia en la misma canción"
+        title="Reproductor del teléfono"
+        desc="La música suena siempre en el teléfono (un solo reproductor, como NewPipe): sin cortes al entrar o salir de la app ni al bloquear, y la siguiente canción empieza sin silencio. Apágalo solo si te da problemas. Al cambiarlo, el reproductor se reinicia en la misma canción"
       >
         <Switch
           on={on}

@@ -45,7 +45,8 @@ type State = {
   endGen: number
 }
 
-const KEY = 'cpn-native-player'
+// (v2: ahora viene encendido para todos; la opción vieja de la beta ya no cuenta)
+const KEY = 'cpn-native-player-v2'
 const NORM_KEY = 'cpn-normalize'
 
 const np = (): NP | null => {
@@ -56,12 +57,16 @@ const np = (): NP | null => {
 /** ¿La APK trae el reproductor del teléfono? */
 export const nativePlayerAvailable = () => !!np()
 
-/** Opción (beta): reproductor del teléfono para toda la música */
+/**
+ * Reproductor del teléfono para toda la música: encendido salvo que se apague en Configuración.
+ * Con él hay UN solo reproductor (con la app abierta o cerrada): nunca se pasa la canción de la
+ * página al teléfono y de vuelta, que era lo que dejaba cortes al entrar o salir de la app
+ */
 export function getNativePlayerPref(): boolean {
   try {
-    return localStorage.getItem(KEY) === '1'
+    return localStorage.getItem(KEY) !== '0'
   } catch {
-    return false
+    return true
   }
 }
 export function setNativePlayerPref(on: boolean) {
@@ -200,6 +205,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   let errorObj: { code: number; message: string } | null = null
   // Pausa del «load()» (HTML pausa al recargar): si en seguida piden play, no se corta nada
   let loadPauseTimer = 0
+  // Hasta cuándo se protege lo adoptado al armarse la página (ver más abajo)
+  let adoptUntil = 0
 
   const fire = (type: string) => el.dispatchEvent(new Event(type))
 
@@ -243,6 +250,14 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       return
     }
     if (!isPhoneSrc(src)) return toWeb(src)
+    // Recién adoptado lo que sonaba: una dirección que no es la de la canción actual de la lista es
+    // vieja (la página aún no se puso al día): no se carga (sería un corte)
+    if (performance.now() < adoptUntil && phone && fsrc && noQuery(src) !== noQuery(fsrc)) {
+      const s = useMusicStore.getState()
+      const c = s.queue[s.currentIndex]
+      const cs = c ? srcFor(c) : null
+      if (!cs || noQuery(cs) !== noQuery(src)) return
+    }
     if (!phone) {
       // Dejaba de sonar en la página: se suelta
       try {
@@ -317,6 +332,9 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     () => posNow(),
     (v: number) => {
       const t = Math.max(0, Number(v) || 0)
+      // Recién adoptado: la página quiere «retomar» el segundo que tenía guardado (viejo); el
+      // teléfono ya va donde corresponde y no se mueve
+      if (performance.now() < adoptUntil - 5000 && Math.abs(t - posNow()) > 1) return
       try {
         n.npSeek(Math.round(t * 1000))
       } catch {}
@@ -435,6 +453,23 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       if (was) fire('pause')
     },
   })
+
+  // La página se armó de nuevo con el teléfono ya sonando (Android la cerró en segundo plano, o
+  // se reabrió la app): se adopta lo que suena tal cual, sin recargar ni mover el segundo
+  const s0 = poll()
+  if (s0 && s0.src && s0.pw && (s0.state === 2 || s0.state === 3) && isPhoneSrc(s0.src)) {
+    adoptUntil = performance.now() + 8000
+    phone = true
+    fsrc = s0.src
+    paused = false
+    lastItem = s0.itemGen
+    lastPause = s0.pauseGen
+    lastPlay = s0.playGen
+    const store = useMusicStore.getState()
+    const k = store.queue.findIndex((t) => t.id === s0.id)
+    if (k >= 0 && k !== store.currentIndex) store.playIndex(k)
+    if (!useMusicStore.getState().isPlaying) useMusicStore.getState().setIsPlaying(true)
+  }
 
   // La dirección que React ya le puso antes de esto
   const initial = origGet.call(el, 'src')
