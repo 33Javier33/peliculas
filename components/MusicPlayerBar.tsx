@@ -42,6 +42,7 @@ import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import { startTiming } from '@/lib/start-timing'
+import { getSegments, usableSegments, skipTarget, getSkipOfftopic, type Segment } from '@/lib/skip-segments'
 import type { AudioCandidate } from '@/lib/audio-sources'
 import { loadAudioCandidates, loadWebCandidates, orderCandidates, audioSourcesDown, resetAudioDown, forgetAudio } from '@/lib/audio-candidates'
 import type { MusicVideo } from '@/lib/youtube-music'
@@ -1835,6 +1836,22 @@ export default function MusicPlayerBar() {
     }
   }, [])
   const startAppliedRef = useRef<string | null>(null)
+  // ===== Partes sin música (SponsorBlock): intros habladas, escenas, finales largos =====
+  const segsRef = useRef<{ id: string; segs: Segment[]; done: Set<number>; prev: number }>({ id: '', segs: [], done: new Set(), prev: 0 })
+  useEffect(() => {
+    const st = useMusicStore.getState()
+    const yt = ytIdOf(st.queue[st.currentIndex])
+    segsRef.current = { id: yt ?? '', segs: [], done: new Set(), prev: 0 }
+    if (!yt || !getSkipOfftopic()) return
+    getSegments(yt).then((segs) => {
+      if (segsRef.current.id === yt) segsRef.current.segs = segs
+    })
+    // La que sigue: lista antes de empezar (la intro se salta desde el primer segundo)
+    const next = st.queue[st.currentIndex + 1]
+    const nextYt = next ? ytIdOf(next) : null
+    if (nextYt) window.setTimeout(() => getSegments(nextYt), 3000)
+  }, [currentId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [segNotice, setSegNotice] = useState(false)
   // react-player v3: onTimeUpdate receives a React.SyntheticEvent<HTMLMediaElement>
   const handleTimeUpdate = useCallback(
     (e: React.SyntheticEvent<HTMLMediaElement>) => {
@@ -1872,6 +1889,31 @@ export default function MusicPlayerBar() {
       }
       // Ya suena: la tarjeta tocada deja de mostrar "cargando"
       if (el.currentTime > 0.2 && cur && st.soundingId !== cur.id) st.setSoundingId(cur.id)
+      // Parte sin música: se salta (una vez por parte; si la persona vuelve a ella, se respeta)
+      const sg = segsRef.current
+      if (sg.segs.length && !el.paused && !el.seeking && !silentRef.current && cur && ytIdOf(cur) === sg.id && srcIdRef.current?.replace(/^yta-/, '') === cur.id.replace(/^yta-/, '')) {
+        const segs = usableSegments(sg.segs, el.duration)
+        const to = skipTarget(segs.filter(([a]) => !sg.done.has(a)), sg.prev, el.currentTime)
+        if (to != null) {
+          const seg = segs.find(([a, b]) => b === to)
+          if (seg) sg.done.add(seg[0])
+          if (to >= el.duration - 1.5) {
+            // El final sin música: pasa a la siguiente
+            sg.prev = el.currentTime
+            setSegNotice(true)
+            window.setTimeout(() => setSegNotice(false), 3000)
+            if (st.currentIndex < st.queue.length - 1) st.playNext()
+            else el.currentTime = Math.max(0, el.duration - 0.3)
+            return
+          }
+          try {
+            el.currentTime = to
+          } catch {}
+          setSegNotice(true)
+          window.setTimeout(() => setSegNotice(false), 3000)
+        }
+      }
+      sg.prev = el.currentTime
       const live = !!cur?.streamUrl
       if (!live && !isSeeking && isFinite(el.duration) && el.duration > 0) {
         const fraction = el.currentTime / el.duration
@@ -3282,10 +3324,10 @@ export default function MusicPlayerBar() {
             )}
           </div>
         )}
-        {(skipNotice || needsTap || tvNotice || offlineNotice) && !isQueueOpen && (
+        {(skipNotice || needsTap || tvNotice || offlineNotice || segNotice) && !isQueueOpen && (
           <div className="absolute bottom-full left-0 right-0 flex justify-center px-3 pb-2 pointer-events-none">
             <p className="max-w-full truncate bg-surface-2/[0.98] sm:bg-surface-2/95 sm:backdrop-blur-xl border border-white/10 text-slate-200 text-xs font-medium px-4 py-2 rounded-full shadow-lg">
-              {tvNotice ?? offlineNotice ?? (needsTap ? 'Toca la pantalla para continuar la música' : `No disponible, saltando: ${skipNotice}`)}
+              {tvNotice ?? offlineNotice ?? (needsTap ? 'Toca la pantalla para continuar la música' : skipNotice ? `No disponible, saltando: ${skipNotice}` : 'Parte sin música saltada')}
             </p>
           </div>
         )}

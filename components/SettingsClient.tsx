@@ -24,7 +24,7 @@ import {
   ChevronRight,
   Info,
   Watch,
-  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer } from 'lucide-react'
+  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer, Scissors } from 'lucide-react'
 import { useEqStore, EQ_PRESETS } from '@/store/eqStore'
 import { useMusicStore } from '@/store/musicStore'
 import { useBlockStore } from '@/store/blockStore'
@@ -39,6 +39,7 @@ import { useHelpTips, setHelpTips } from '@/components/HelpTip'
 import { importSiblingLibrary, otherAppName } from '@/lib/sibling-library'
 import ShareAppButton from '@/components/ShareAppButton'
 import { userOffsetMs, setUserOffsetMs } from '@/lib/av-sync'
+import { useSkipOfftopic, setSkipOfftopic } from '@/lib/skip-segments'
 import { readStartTimes, clearStartTimes, START_TIMES_EVENT, type StartTime } from '@/lib/start-timing'
 import { THEMES, getTheme, setTheme, type ThemeId } from '@/lib/theme'
 
@@ -161,6 +162,7 @@ export default function SettingsClient() {
           <LandLayoutRow />
           <AvSyncRow />
           <StartSpeedRow />
+          <SkipOfftopicRow />
           <Row icon={<Sparkles className="w-4 h-4" />} title="Audio en alta calidad" desc="Al escuchar con internet: la mejor calidad disponible, también los originales de archive.org (FLAC, MP3 320). Gasta más datos">
             <Switch on={audioBoost} onChange={(v) => useMusicStore.getState().setAudioBoost(v)} label="Audio en alta calidad" />
           </Row>
@@ -464,6 +466,15 @@ function AvSyncRow() {
           +
         </button>
       </div>
+    </Row>
+  )
+}
+
+function SkipOfftopicRow() {
+  const on = useSkipOfftopic()
+  return (
+    <Row icon={<Scissors className="w-4 h-4" />} title="Saltar partes sin música" desc="En los videos musicales se saltan las intros habladas, escenas y finales largos sin música (marcados por la comunidad de SponsorBlock)">
+      <Switch on={on} onChange={setSkipOfftopic} label="Saltar partes sin música" />
     </Row>
   )
 }
