@@ -1,5 +1,6 @@
 'use client'
 
+import { NO_POSTER } from '@/lib/no-poster'
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Search, Tv, Loader2, AlertCircle, X, Heart, ChevronUp, ChevronDown, Maximize, Minimize, Cast } from 'lucide-react'
@@ -724,6 +725,7 @@ const TvPlayer = forwardRef<
       >
         <video
           ref={videoRef}
+          poster={NO_POSTER}
           controls
           // La pantalla completa la maneja la app (para mostrar los botones de canal)
           controlsList="nofullscreen"

@@ -1,5 +1,6 @@
 'use client'
 
+import { NO_POSTER } from '@/lib/no-poster'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { Play, Pause, RotateCcw, RotateCw, Volume2, VolumeX, Maximize, PictureInPicture2, Heart, Clock3, Share2, ExternalLink, X, Loader2, AlertCircle, Cast, MoreVertical } from 'lucide-react'
@@ -231,7 +232,7 @@ export default function TubePlayer({ video, upNext, onPick, onClose, startAt = 0
           {mode === 'yt' ? (
             <iframe ref={frame} key={video.id} src={src} title={video.title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen className="absolute inset-0 h-full w-full border-0" onLoad={() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*')} />
           ) : altUrl ? (
-            <video ref={media} key={altUrl} src={altUrl} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setEnded(true)} onTimeUpdate={(e) => { timeRef.current = e.currentTarget.currentTime; setTime(e.currentTarget.currentTime) }} onDurationChange={(e) => setDur(e.currentTarget.duration || 0)} onPlaying={() => setStatus('ready')} onError={() => setStatus('blocked')} />
+            <video ref={media} key={altUrl} src={altUrl} poster={NO_POSTER} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setEnded(true)} onTimeUpdate={(e) => { timeRef.current = e.currentTarget.currentTime; setTime(e.currentTarget.currentTime) }} onDurationChange={(e) => setDur(e.currentTarget.duration || 0)} onPlaying={() => setStatus('ready')} onError={() => setStatus('blocked')} />
           ) : null}
 
           {/* Toque en el video: pausa o sigue */}

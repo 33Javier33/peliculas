@@ -1,5 +1,6 @@
 'use client'
 
+import { NO_POSTER } from '@/lib/no-poster'
 import { useChapters, chapterAt } from '@/lib/chapters'
 import { ytIdOf } from '@/lib/pip'
 import SyncNudge from '@/components/SyncNudge'
@@ -310,8 +311,11 @@ export default function SyncedVideo({
   return (
     <div ref={boxRef} data-synced-video data-cpn-video="" data-fs={isFs ? '' : undefined} className="absolute inset-0 bg-black">
       {!ready && (
-        <span className="absolute inset-0 flex items-center justify-center">
-          <Loader2 className="w-8 h-8 text-white/60 animate-spin" />
+        // Mientras llega el primer cuadro: la portada del video (difuminada) y una ruedita
+        <span className="absolute inset-0 flex items-center justify-center overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`} alt="" className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-60" onError={(e) => (e.currentTarget.style.display = 'none')} />
+          <Loader2 className="relative w-8 h-8 text-white/70 animate-spin" />
         </span>
       )}
       {/* La que se ve y, debajo e invisible, la de mejor calidad preparándose */}
@@ -323,7 +327,8 @@ export default function SyncedVideo({
           muted
           playsInline
           preload="auto"
-          className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${u === src ? '' : 'opacity-0 pointer-events-none'}`}
+          poster={NO_POSTER}
+          className={`absolute inset-0 w-full h-full ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${u === src && ready ? '' : 'opacity-0 pointer-events-none'}`}
           aria-label={u === src ? 'Video de la canción' : undefined}
           aria-hidden={u === src ? undefined : true}
         />

@@ -1,5 +1,6 @@
 'use client'
 
+import { NO_POSTER } from '@/lib/no-poster'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft, Heart, MessageCircle, Share2, MoreVertical, Play, Loader2, VolumeX, Volume2, EyeOff, X, Repeat1, ChevronsDown } from 'lucide-react'
@@ -449,6 +450,7 @@ function ShortPlayer({ short, active, native, muted, loop, onEnded }: { short: S
       <video
         ref={video}
         src={`${native}/cv/${short.id}?h=${H}`}
+        poster={NO_POSTER}
         muted
         playsInline
         loop={loop}

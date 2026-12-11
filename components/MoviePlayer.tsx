@@ -1,5 +1,6 @@
 'use client'
 
+import { NO_POSTER } from '@/lib/no-poster'
 import TranslatableText from '@/components/TranslatableText'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, AlertCircle, X, Clock, Cast, Download, CheckCircle2, Trash2, Subtitles, RotateCcw } from 'lucide-react'
@@ -254,7 +255,7 @@ export default function MoviePlayer({
             controls
             playsInline
             autoPlay
-            poster={movie.backdrop || (movie.landscape ? movie.poster : undefined)}
+            poster={movie.backdrop || (movie.landscape ? movie.poster : undefined) || NO_POSTER}
             className={`w-full h-full ${casting ? 'invisible' : ''}`}
             onEnded={() => {
               setCountdown(10)

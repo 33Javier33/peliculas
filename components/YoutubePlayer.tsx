@@ -1,5 +1,6 @@
 'use client'
 
+import { NO_POSTER } from '@/lib/no-poster'
 import { setVideoQuality, type VideoQuality } from '@/lib/video-quality'
 import { gateBlocks } from '@/lib/account-gate'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
@@ -824,6 +825,7 @@ function YoutubePlayerInner({
             ) : altStatus === 'ready' && alt ? (
               <video
                 ref={altVideoRef}
+                poster={NO_POSTER}
                 key={alt.candidates[alt.index].url}
                 onEnded={() => onEndRef.current()}
                 onPlaying={() => finishSwapBackRef.current()}
