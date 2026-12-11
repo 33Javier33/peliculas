@@ -42,6 +42,7 @@ import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import { startTiming } from '@/lib/start-timing'
+import { startTaste, rankForRadio, favoriteArtists } from '@/lib/taste'
 import { getSegments, usableSegments, skipTarget, getSkipOfftopic, type Segment } from '@/lib/skip-segments'
 import type { AudioCandidate } from '@/lib/audio-sources'
 import { loadAudioCandidates, loadWebCandidates, orderCandidates, audioSourcesDown, resetAudioDown, forgetAudio } from '@/lib/audio-candidates'
@@ -254,10 +255,12 @@ export default function MusicPlayerBar() {
   const radioSeedRef = useRef<string | null>(null)
   // La canción terminó mientras la radio aún buscaba: seguir en cuanto lleguen canciones
   const waitingForRadioRef = useRef(false)
-  const isLastTrack = queue.length > 0 && currentIndex === queue.length - 1
+  // La radio se prepara cuando queda una canción por delante (al terminar la última ya está lista,
+  // sin quedar en silencio esperando)
+  const isNearEnd = queue.length > 0 && currentIndex >= queue.length - 2
 
   useEffect(() => {
-    if (!radioEnabled || !isLastTrack || !currentVideo || currentVideo.streamUrl || radioSeedRef.current === currentVideo.id) return
+    if (!radioEnabled || !isNearEnd || !currentVideo || currentVideo.streamUrl || radioSeedRef.current === currentVideo.id) return
     // La radio de archive.org por género ya se rellena sola (más abajo)
     if (currentVideo.archiveRadio) return
     // Con "repetir todo" la cola vuelve a empezar: la radio no añade canciones
@@ -269,13 +272,19 @@ export default function MusicPlayerBar() {
     const artists: string[] = []
     const currentArtist = parseTrackMeta(currentVideo).artist || currentVideo.channelTitle
     if (currentArtist) artists.push(currentArtist)
-    for (const h of history) {
-      const a = h.artist || h.channelTitle
-      if (a && !artists.includes(a)) {
-        artists.push(a)
-        break
+    // + uno de los artistas que más te gustan (♥ y escuchados enteros), para que la radio vaya
+    // hacia tu gusto; si aún no hay, el más escuchado
+    const fav = favoriteArtists(3, artists)
+    const pick = fav.length ? fav[Math.floor(Math.random() * fav.length)] : null
+    if (pick) artists.push(pick)
+    else
+      for (const h of history) {
+        const a = h.artist || h.channelTitle
+        if (a && !artists.includes(a)) {
+          artists.push(a)
+          break
+        }
       }
-    }
     const ids = Array.from(
       new Set([currentVideo.id, ...queue.slice(-10).map((v) => v.id), ...history.slice(0, 14).map((h) => h.id)])
     ).slice(0, 25)
@@ -333,8 +342,11 @@ export default function MusicPlayerBar() {
         }
         // Preferimos lo que no has escuchado nunca; si queda poco, se completa con lo demás
         const heard = new Set(useMusicStore.getState().history.map((h) => h.id))
-        const fresh = list.filter((v) => !heard.has(v.id))
-        const added = appendToQueue((fresh.length >= 5 ? fresh : list).slice(0, 20))
+        // Según tu gusto: sin lo que saltas y con lo que te gusta más adelante
+        const ranked = rankForRadio(list)
+        const pool = ranked.length >= 3 ? ranked : list
+        const fresh = pool.filter((v) => !heard.has(v.id))
+        const added = appendToQueue((fresh.length >= 5 ? fresh : pool).slice(0, 20))
         if (added > 0 && waitingForRadioRef.current) useMusicStore.getState().playNext()
       })
       .catch(() => {
@@ -344,7 +356,7 @@ export default function MusicPlayerBar() {
         waitingForRadioRef.current = false
         setIsRadioLoading(false)
       })
-  }, [radioEnabled, isLastTrack, currentVideo, queue, appendToQueue])
+  }, [radioEnabled, isNearEnd, currentVideo, queue, appendToQueue])
 
   // ===== Radio de Internet Archive por género: nunca se detiene =====
   // Cuando quedan pocas canciones se piden más del mismo género (otros discos, sin repetir)
@@ -584,6 +596,8 @@ export default function MusicPlayerBar() {
     ;(window as unknown as { __cpnAudioEl?: () => HTMLMediaElement | null }).__cpnAudioEl = () => playerRef.current as unknown as HTMLMediaElement | null
     // Medición de la velocidad de arranque (Configuración)
     startTiming()
+    // La radio aprende de lo que saltas y de lo que escuchas entero
+    startTaste()
   }, [])
   /** Del video a la canción, desde el mismo segundo (sin salir del reproductor) */
   const backToSong = useCallback((t?: number) => {
