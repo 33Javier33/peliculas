@@ -149,6 +149,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preload" href="/brand/splash-poster.webp" as="image" />
       </head>
       <body className="min-h-screen bg-obsidian text-white font-sans pb-14 sm:pb-0">
+        {/* Corrección de color para daltonismo (verde y café) en videos y fotos (lib/cvd.ts) */}
+        <svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute', width: 0, height: 0 }}>
+          <filter id="cpn-cvd-suave">
+            <feColorMatrix type="matrix" values="1 0 0 0 0  0.1351 0.7928 0.0721 0 0  0.3272 -0.4527 1.1255 0 0  0 0 0 1 0" />
+          </filter>
+          <filter id="cpn-cvd-fuerte">
+            <feColorMatrix type="matrix" values="1 0 0 0 0  0.1628 0.7250 0.1122 0 0  0.4547 -0.6454 1.1907 0 0  0 0 0 1 0" />
+          </filter>
+        </svg>
         <SafeBoundary name="SplashScreen">
           <SplashScreen />
         </SafeBoundary>

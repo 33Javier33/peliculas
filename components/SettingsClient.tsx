@@ -24,7 +24,7 @@ import {
   ChevronRight,
   Info,
   Watch,
-  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer, Scissors, Cpu, Volume2 } from 'lucide-react'
+  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer, Scissors, Cpu, Volume2, Eye } from 'lucide-react'
 import { useEqStore, EQ_PRESETS } from '@/store/eqStore'
 import { useMusicStore } from '@/store/musicStore'
 import { useBlockStore } from '@/store/blockStore'
@@ -39,6 +39,7 @@ import { useHelpTips, setHelpTips } from '@/components/HelpTip'
 import { importSiblingLibrary, otherAppName } from '@/lib/sibling-library'
 import ShareAppButton from '@/components/ShareAppButton'
 import { userOffsetMs, setUserOffsetMs } from '@/lib/av-sync'
+import { getCvd, getCvdMedia, applyCvd, type CvdMode } from '@/lib/cvd'
 import { useSkipOfftopic, setSkipOfftopic } from '@/lib/skip-segments'
 import { nativePlayerAvailable, getNativePlayerPref, setNativePlayerPref, getNormalize, setNormalize } from '@/lib/native-player'
 import { readStartTimes, clearStartTimes, START_TIMES_EVENT, type StartTime } from '@/lib/start-timing'
@@ -146,6 +147,7 @@ export default function SettingsClient() {
       <div className="space-y-7">
         <Section title="Tema">
           <ThemePicker />
+          <CvdRows />
         </Section>
 
         <Section title="Sonido">
@@ -511,6 +513,46 @@ function NativePlayerRows() {
             }}
             label="Volumen parejo"
           />
+        </Row>
+      )}
+    </>
+  )
+}
+
+/** Daltonismo (verde y café): colores de la app, videos y fotos */
+function CvdRows() {
+  const [mode, setMode] = useState<CvdMode>('off')
+  const [media, setMedia] = useState(true)
+  useEffect(() => {
+    setMode(getCvd())
+    setMedia(getCvdMedia())
+  }, [])
+  const change = (m: CvdMode, md: boolean) => {
+    setMode(m)
+    setMedia(md)
+    applyCvd(m, md)
+  }
+  return (
+    <>
+      <Row
+        icon={<Eye className="w-4 h-4" />}
+        title="Daltonismo (verde y café)"
+        desc="Los verdes y rojos de la app pasan a azul y naranja, y se corrigen los colores de videos y fotos. Prueba «Suave» y «Fuerte» con un video y deja el que veas mejor. Combina bien con el tema «Visión clara»"
+      >
+        <select
+          value={mode}
+          onChange={(e) => change(e.target.value as CvdMode, media)}
+          className="h-9 px-2 rounded-full bg-surface-2 text-xs text-slate-200 shrink-0"
+          aria-label="Corrección de color para daltonismo"
+        >
+          <option value="off">Apagado</option>
+          <option value="suave">Suave</option>
+          <option value="fuerte">Fuerte</option>
+        </select>
+      </Row>
+      {mode !== 'off' && (
+        <Row icon={<MonitorPlay className="w-4 h-4" />} title="Corregir videos y fotos" desc="Si un video se ve lento en tu teléfono, apágalo (los colores de la app siguen corregidos)">
+          <Switch on={media} onChange={(v) => change(mode, v)} label="Corregir videos y fotos" />
         </Row>
       )}
     </>

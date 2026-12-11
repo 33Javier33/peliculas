@@ -821,3 +821,142 @@ html[data-theme] .cpn-play.cpn-play-main svg {
 .cpn-bars > span:nth-child(2) { animation-delay: -0.3s; animation-duration: 0.8s; }
 .cpn-bars > span:nth-child(3) { animation-delay: -0.6s; animation-duration: 1s; }
 .cpn-bars[data-paused] > span { animation-play-state: paused; }
+
+/* ===== Colores de siempre (verdes y rojos de estado), por variables ===== */
+:root {
+  --emerald-50: 236 253 245;
+  --emerald-100: 209 250 229;
+  --emerald-200: 167 243 208;
+  --emerald-300: 110 231 183;
+  --emerald-400: 52 211 153;
+  --emerald-500: 16 185 129;
+  --emerald-600: 5 150 105;
+  --emerald-700: 4 120 87;
+  --emerald-800: 6 95 70;
+  --emerald-900: 6 78 59;
+  --emerald-950: 2 44 34;
+  --red-50: 254 242 242;
+  --red-100: 254 226 226;
+  --red-200: 254 202 202;
+  --red-300: 252 165 165;
+  --red-400: 248 113 113;
+  --red-500: 239 68 68;
+  --red-600: 220 38 38;
+  --red-700: 185 28 28;
+  --red-800: 153 27 27;
+  --red-900: 127 29 29;
+  --red-950: 69 10 10;
+  --rose-50: 255 241 242;
+  --rose-100: 255 228 230;
+  --rose-200: 254 205 211;
+  --rose-300: 253 164 175;
+  --rose-400: 251 113 133;
+  --rose-500: 244 63 94;
+  --rose-600: 225 29 72;
+  --rose-700: 190 18 60;
+  --rose-800: 159 18 57;
+  --rose-900: 136 19 55;
+  --rose-950: 76 5 25;
+  --green-50: 240 253 244;
+  --green-100: 220 252 231;
+  --green-200: 187 247 208;
+  --green-300: 134 239 172;
+  --green-400: 74 222 128;
+  --green-500: 34 197 94;
+  --green-600: 22 163 74;
+  --green-700: 21 128 61;
+  --green-800: 22 101 52;
+  --green-900: 20 83 45;
+  --green-950: 5 46 22;
+}
+
+/* ===== Daltonismo (verde y café): estados en azul y naranja, que se distinguen bien ===== */
+html[data-cvd] {
+  --emerald-50: 239 246 255;
+  --emerald-100: 219 234 254;
+  --emerald-200: 191 219 254;
+  --emerald-300: 147 197 253;
+  --emerald-400: 96 165 250;
+  --emerald-500: 59 130 246;
+  --emerald-600: 37 99 235;
+  --emerald-700: 29 78 216;
+  --emerald-800: 30 64 175;
+  --emerald-900: 30 58 138;
+  --emerald-950: 23 37 84;
+  --red-50: 255 247 237;
+  --red-100: 255 237 213;
+  --red-200: 254 215 170;
+  --red-300: 253 186 116;
+  --red-400: 251 146 60;
+  --red-500: 249 115 22;
+  --red-600: 234 88 12;
+  --red-700: 194 65 12;
+  --red-800: 154 52 18;
+  --red-900: 124 45 18;
+  --red-950: 67 20 7;
+  --rose-50: 255 247 237;
+  --rose-100: 255 237 213;
+  --rose-200: 254 215 170;
+  --rose-300: 253 186 116;
+  --rose-400: 251 146 60;
+  --rose-500: 249 115 22;
+  --rose-600: 234 88 12;
+  --rose-700: 194 65 12;
+  --rose-800: 154 52 18;
+  --rose-900: 124 45 18;
+  --rose-950: 67 20 7;
+  --green-50: 239 246 255;
+  --green-100: 219 234 254;
+  --green-200: 191 219 254;
+  --green-300: 147 197 253;
+  --green-400: 96 165 250;
+  --green-500: 59 130 246;
+  --green-600: 37 99 235;
+  --green-700: 29 78 216;
+  --green-800: 30 64 175;
+  --green-900: 30 58 138;
+  --green-950: 23 37 84;
+}
+
+/* Videos, fotos y carátulas con los colores corregidos (filtros en app/layout.tsx) */
+html[data-cvd='suave'][data-cvd-media] :is(video, img, iframe, canvas) {
+  filter: url(#cpn-cvd-suave);
+}
+html[data-cvd='fuerte'][data-cvd-media] :is(video, img, iframe, canvas) {
+  filter: url(#cpn-cvd-fuerte);
+}
+
+/* Visión clara: azul y naranja (se distinguen bien con daltonismo verde-rojo y verde-café) */
+html[data-theme='vision'],
+html[data-theme='vision'] .cpn-keep {
+  --bg: 11 14 22;
+  --surface-1: 20 25 38;
+  --surface-2: 31 38 56;
+  --acc-50: 239 246 255;
+  --acc-100: 219 234 254;
+  --acc-200: 191 219 254;
+  --acc-300: 147 197 253;
+  --acc-400: 96 165 250;
+  --acc-500: 59 130 246;
+  --acc-600: 37 99 235;
+  --acc-700: 29 78 216;
+  --acc-800: 30 64 175;
+  --acc-900: 30 58 138;
+  --acc-950: 23 37 84;
+  --acc2-50: 255 247 237;
+  --acc2-100: 255 237 213;
+  --acc2-200: 254 215 170;
+  --acc2-300: 253 186 116;
+  --acc2-400: 251 146 60;
+  --acc2-500: 249 115 22;
+  --acc2-600: 234 88 12;
+  --acc2-700: 194 65 12;
+  --acc2-800: 154 52 18;
+  --acc2-900: 124 45 18;
+  --acc2-950: 67 20 7;
+  --play-a: #93c5fd;
+  --play-b: #3b82f6;
+  --play-c: #f97316;
+  --play-glow-a: 59 130 246;
+  --play-glow-b: 251 146 60;
+}

@@ -1,7 +1,7 @@
 // Tema de colores de la app (Configuración → Tema). Se guarda en el teléfono o computador y se
 // aplica antes de que se dibuje la página (SPLASH_SCRIPT), así no hay parpadeo de colores.
 
-export type ThemeId = 'original' | 'hifi' | 'esmeralda' | 'oceano' | 'ambar' | 'rosa' | 'musgo' | 'acero' | 'hacker'
+export type ThemeId = 'original' | 'hifi' | 'esmeralda' | 'oceano' | 'ambar' | 'rosa' | 'musgo' | 'acero' | 'hacker' | 'vision'
 
 export const THEMES: { id: ThemeId; name: string; desc: string; colors: [string, string, string] }[] = [
   { id: 'original', name: 'Original', desc: 'El color de cada app', colors: ['#8b5cf6', '#d63454', '#16181f'] },
@@ -12,6 +12,7 @@ export const THEMES: { id: ThemeId; name: string; desc: string; colors: [string,
   { id: 'rosa', name: 'Rosa', desc: 'Rosa neón', colors: ['#f472b6', '#d946ef', '#0f0a0f'] },
   { id: 'musgo', name: 'Verde', desc: 'Negro y verde #1DB954', colors: ['#1db954', '#b3b3b3', '#121212'] },
   { id: 'acero', name: 'Acero', desc: 'Azul opaco', colors: ['#7a92ac', '#6a6f96', '#0d0f13'] },
+  { id: 'vision', name: 'Visión clara', desc: 'Azul y naranja (daltonismo)', colors: ['#3b82f6', '#f97316', '#0b0e16'] },
   { id: 'hacker', name: 'Hacker', desc: 'Negro y verde terminal', colors: ['#56a05e', '#2c7035', '#030503'] },
 ]
 
