@@ -309,6 +309,12 @@ class PlaybackService : Service() {
         if (NativePlayer.hasItem()) return MainActivity.actionOr("next", 800) { NativePlayer.next() }
         if (NativeResume.active && NativeResume.next()) return
         if (NativeResume.active) NativeResume.stop()
+        // App escondida: si la página está dormida (no responde al instante), la siguiente la toca
+        // el teléfono desde la lista guardada (antes la orden quedaba en espera y no pasaba nada)
+        if (!MainActivity.isShown()) {
+            val c = applicationContext
+            return MainActivity.actionOr("next", 800) { if (!NativeResume.startNext(c)) MainActivity.sendAction("next") }
+        }
         MainActivity.sendAction("next")
     }
     private fun doPrev() {

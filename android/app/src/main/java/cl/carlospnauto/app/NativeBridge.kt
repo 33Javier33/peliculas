@@ -100,6 +100,10 @@ class NativeBridge(private val context: Context) {
         NativeResume.webSounding()
     }
 
+    /** Segundo (ms) en que va el reproductor del teléfono sin apagarlo (o -1): la página se empareja antes de tomarla */
+    @JavascriptInterface
+    fun nativePos(): Long = NativeResume.peek()
+
     /** La página ya suena y toma la canción del reproductor del teléfono: su segundo (ms) o -1 */
     @JavascriptInterface
     fun takeOver(): Long = NativeResume.takeOver()

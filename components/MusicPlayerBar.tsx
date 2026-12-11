@@ -124,10 +124,12 @@ function upcomingForPhone() {
   const out: { id: string; title: string; artist: string; artwork?: string; duration?: number }[] = []
   for (let i = st.currentIndex + 1; i < st.queue.length && out.length < 15; i++) {
     const v = st.queue[i]
-    const id = v.id.replace(/^yta-/, '')
-    if (v.streamUrl || !/^[A-Za-z0-9_-]{11}$/.test(id)) continue
+    // (el video de YouTube de la canción, también si lo guarda aparte, como las de álbumes: antes
+    // esas se saltaban y el teléfono se quedaba sin «siguiente» con la app dormida)
+    const id = v.streamUrl ? null : ytIdOf(v)
+    if (!id) continue
     out.push({
-      id: v.id,
+      id: /^(yta-)?[A-Za-z0-9_-]{11}$/.test(v.id) ? v.id : id,
       title: v.title.replace(/^[^-–]+[-–]\s*/, '') || v.title,
       artist: v.channelTitle || '',
       artwork: v.thumbnail?.startsWith('http') ? v.thumbnail : undefined,
@@ -1793,7 +1795,7 @@ export default function MusicPlayerBar() {
   // Paso del reproductor del teléfono a la página sin cortes: la página carga y empieza en silencio
   // mientras el teléfono sigue sonando; cuando ya avanza, toma el segundo exacto del teléfono, este
   // se apaga y la página sube el volumen (antes el teléfono se pausaba y había un silencio)
-  const silentRef = useRef<{ id: string; until: number; t0: number } | null>(null)
+  const silentRef = useRef<{ id: string; until: number; t0: number; sync?: number } | null>(null)
   // Cambia cada vez que la posición la decide otro (el teléfono al abrir la app): los saltos que
   // quedaron pendientes de antes ya no se aplican (volvían la canción unos segundos atrás)
   const posGenRef = useRef(0)
@@ -1920,17 +1922,48 @@ export default function MusicPlayerBar() {
       } else if (sh && cur && cur.id.replace(/^yta-/, '') === sh.id && loaded === sh.id && !el.paused) {
         if (sh.t0 < 0) sh.t0 = el.currentTime
         else if (el.currentTime > sh.t0 + 0.3) {
-          silentRef.current = null
-          let ms = -1
+          // Primero se empareja en silencio con el teléfono (que sigue sonando) y recién ahí se le
+          // quita el sonido: antes se apagaba el teléfono y DESPUÉS se saltaba a su segundo, y ese
+          // salto obligaba a cargar de nuevo (el corte de 1 o 2 s al abrir la app)
+          let np = -1
           try {
-            ms = Number((getNative() as unknown as { takeOver?: () => number } | null)?.takeOver?.() ?? -1)
+            const f = (getNative() as unknown as { nativePos?: () => number } | null)?.nativePos
+            const r = typeof f === 'function' ? Number(f()) : NaN
+            np = isFinite(r) ? r : -1
           } catch {}
-          posGenRef.current++
-          try {
-            if (ms > 0 && (!isFinite(el.duration) || ms / 1000 < el.duration - 1)) el.currentTime = ms / 1000 + 0.1
-          } catch {}
-          if (ms > 0) takeGuardRef.current = { t: ms / 1000 + 0.1, at: performance.now(), id: cur.id }
-          el.volume = st.isMuted ? 0 : st.volume
+          const finite = isFinite(el.duration) && el.duration > 0
+          const pairing = np >= 0 && (!finite || np / 1000 < el.duration - 2) && (sh.sync === undefined || performance.now() - sh.sync < 7000)
+          let ready = !pairing
+          if (pairing) {
+            if (sh.sync === undefined) sh.sync = performance.now()
+            const d = el.currentTime - np / 1000
+            const a = Math.abs(d)
+            if (a <= 0.12 && el.readyState >= 3 && !el.seeking) ready = true
+            else if (a > 1.5) {
+              // Lejos: salta un poco más adelante (lo que tarda en cargar) y desde ahí se ajusta
+              if (!el.seeking) {
+                try {
+                  el.currentTime = np / 1000 + 0.8
+                } catch {}
+              }
+              el.playbackRate = 1
+            } else el.playbackRate = d < 0 ? (d < -0.4 ? 1.5 : 1.15) : d > 0.4 ? 0.7 : 0.88
+          }
+          if (ready) {
+            silentRef.current = null
+            let ms = -1
+            try {
+              ms = Number((getNative() as unknown as { takeOver?: () => number } | null)?.takeOver?.() ?? -1)
+            } catch {}
+            posGenRef.current++
+            el.playbackRate = 1
+            try {
+              // (ya emparejada no se mueve: mover es lo que cortaba)
+              if (ms > 0 && Math.abs(el.currentTime - ms / 1000) > 0.35 && (!finite || ms / 1000 < el.duration - 1)) el.currentTime = ms / 1000 + 0.1
+            } catch {}
+            if (ms > 0) takeGuardRef.current = { t: Math.max(el.currentTime, ms / 1000), at: performance.now(), id: cur.id }
+            el.volume = st.isMuted ? 0 : st.volume
+          }
         }
       }
       // Recién tomada del teléfono: nunca vuelve atrás de donde iba (algo viejo pendiente podía
@@ -2650,24 +2683,32 @@ export default function MusicPlayerBar() {
       // Lo que sigue es otra canción (la del teléfono): no se «retoma la pausa» de la anterior
       pausedAtRef.current = 0
       pausedSrcRef.current = ''
+      // La canción de la lista que es la del teléfono (también las que guardan su video de YouTube
+      // aparte, como las de álbumes: antes no se reconocían)
+      const same = (v: { id: string; audioUrl?: string; description?: string } | undefined) => !!v && (v.id.replace(/^yta-/, '') === bare || ytIdOf(v) === bare)
+      const st0 = st.queue[st.currentIndex]
+      const hit = same(st0) ? st0 : st.queue.find((v) => same(v))
+      // (con el id con que la página la conoce: así se reconoce cuando ya está cargada)
+      const key = hit ? hit.id.replace(/^yta-/, '') : bare
+      const token = { id: key, until: Date.now() + 20000, t0: -1 }
       if (t.silent && t.playing) {
-        silentRef.current = { id: bare, until: Date.now() + 15000, t0: -1 }
+        silentRef.current = token
         const el0 = playerRef.current as unknown as HTMLMediaElement | null
         if (el0) el0.volume = 0
-        // No logró sonar en 15 s: sigue el teléfono (la página se pausa y recupera su volumen)
+        // No logró sonar en 20 s: sigue el teléfono (la página se pausa y recupera su volumen)
         setTimeout(() => {
-          if (silentRef.current?.id !== bare) return
+          if (silentRef.current !== token) return
           silentRef.current = null
           const el = playerRef.current as unknown as HTMLMediaElement | null
           const s2 = useMusicStore.getState()
           s2.setIsPlaying(false)
           if (el) el.volume = s2.isMuted ? 0 : s2.volume
-        }, 15000)
+        }, 20000)
       }
       const sec = Math.max(0, (Number(t.ms) || 0) / 1000)
       const at = sec > 1 ? sec : undefined
       const cur = st.queue[st.currentIndex]
-      if (cur && cur.id.replace(/^yta-/, '') === bare) {
+      if (cur && same(cur)) {
         const el = playerRef.current as unknown as HTMLMediaElement | null
         try {
           if (el && at) el.currentTime = at
@@ -2687,7 +2728,8 @@ export default function MusicPlayerBar() {
         if (t.silent && t.playing) old.volume = 0
       }
       srcIdRef.current = null
-      let idx = st.queue.findIndex((v) => v.id.replace(/^yta-/, '') === bare)
+      let idx = st.queue.findIndex((v, i) => i > st.currentIndex && same(v))
+      if (idx < 0) idx = st.queue.findIndex((v) => same(v))
       let queue = st.queue
       if (idx < 0) {
         if (!t.title) {

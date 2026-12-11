@@ -91,6 +91,34 @@ object NativeResume {
         return true
     }
 
+    /**
+     * «Siguiente» (notificación, widget, audífonos) con la página dormida y sin nada sonando aquí:
+     * el teléfono toca la siguiente de la lista que dejó la página. false: no hay cuál
+     */
+    fun startNext(c: Context): Boolean {
+        if (active) return next()
+        if (NativePlayer.hasItem() || AudioServer.port <= 0) return false
+        val s = saved(c) ?: return false
+        val up = s.optJSONArray("upcoming") ?: return false
+        val n = up.optJSONObject(0) ?: return false
+        if (!ytId.matches(cleanId(n.optString("id")))) return false
+        app = c.applicationContext
+        val rest = JSONArray()
+        for (i in 1 until up.length()) rest.put(up.opt(i))
+        queue = rest
+        history.clear()
+        history.add(JSONObject(s.toString()).apply { remove("upcoming") })
+        active = true
+        startedAt = System.currentTimeMillis()
+        // Si la página despierta, se queda en pausa (al abrir la app toma esta canción)
+        MainActivity.sendAction("pause")
+        playTrack(n, 0)
+        return true
+    }
+
+    /** Segundo (ms) en que va lo que suena aquí, sin apagarlo; -1 si no suena nada aquí */
+    fun peek(): Long = if (!active) -1L else position()
+
     private fun playTrack(t: JSONObject, fromMs: Long, keepRetries: Boolean = false) {
         val c = app ?: return
         release()
