@@ -20,6 +20,18 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface
     fun version(): String = BuildConfig.VERSION_NAME
 
+    // ===== Reproductor del teléfono para toda la música (lib/native-player.ts) =====
+    @JavascriptInterface fun npAttach() = NativePlayer.attach(context)
+    @JavascriptInterface fun npDetach() = NativePlayer.detach()
+    @JavascriptInterface fun npSrc(src: String, id: String, meta: String?) { NativePlayer.setSrc(src, id, meta) }
+    @JavascriptInterface fun npPlay() { NativePlayer.play() }
+    @JavascriptInterface fun npPause() { NativePlayer.pause() }
+    @JavascriptInterface fun npSeek(ms: Double) { NativePlayer.seek(ms.toLong()) }
+    @JavascriptInterface fun npVolume(v: Double) { NativePlayer.setVolume(v.toFloat()) }
+    @JavascriptInterface fun npSpeed(r: Double) { NativePlayer.setSpeed(r.toFloat()) }
+    @JavascriptInterface fun npUpcoming(json: String) { NativePlayer.setUpcoming(json) }
+    @JavascriptInterface fun npState(): String = NativePlayer.state()
+
     /** Medición del arranque de una canción (JSON, o vacío si no se midió) */
     @JavascriptInterface
     fun startInfo(id: String): String = AudioServer.startInfo(id)

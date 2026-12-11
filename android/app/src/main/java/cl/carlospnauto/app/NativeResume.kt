@@ -57,6 +57,8 @@ object NativeResume {
     /** ¿Hay una canción que se pueda retomar aquí? */
     fun canResume(c: Context): Boolean {
         if (active) return true
+        // El reproductor del teléfono para todo ya tiene la canción: él la retoma
+        if (NativePlayer.hasItem()) return false
         if (System.currentTimeMillis() - failedAt < 30_000) return false
         val s = saved(c) ?: return false
         return ytId.matches(cleanId(s.optString("id"))) && s.optDouble("duration", 0.0) > 0 && AudioServer.port > 0

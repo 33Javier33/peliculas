@@ -501,6 +501,12 @@ class MainActivity : AppCompatActivity() {
         fun play(c: android.content.Context, fromScreen: Boolean = false) {
             // El ecualizador elegido se prende antes de que suene (la página puede estar dormida)
             NativeEq.playStarting(c.applicationContext)
+            // Reproductor del teléfono para todo: suena al instante aquí y la página se pone al día
+            if (NativePlayer.hasItem()) {
+                NativePlayer.play("user")
+                sendAction("play")
+                return
+            }
             // Ya suena (o está en pausa) en el reproductor del teléfono: sigue ahí, al instante
             if (NativeResume.active) {
                 NativeResume.resume()
@@ -608,6 +614,29 @@ class MainActivity : AppCompatActivity() {
             val safe = org.json.JSONObject.quote(json)
             main.post { a.web.evaluateJavascript("window.__cpnWear && window.__cpnWear(JSON.parse($safe))", null) }
             return true
+        }
+
+        /**
+         * Orden para la página si está despierta (responde en [timeoutMs]); si no, [fallback] aquí.
+         * La orden lleva plazo: si la página dormida la ejecuta tarde, la ignora (no se repite)
+         */
+        fun actionOr(action: String, timeoutMs: Long, fallback: () -> Unit) {
+            main.post {
+                val a = current?.get()
+                if (a == null) return@post fallback()
+                var done = false
+                val fb = Runnable { if (!done) { done = true; fallback() } }
+                main.postDelayed(fb, timeoutMs)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                a.web.evaluateJavascript(
+                    "(Date.now() < $deadline && window.__cpnNativeAction) ? (window.__cpnNativeAction('$action'), 'ok') : 'late'"
+                ) { r ->
+                    if (done) return@evaluateJavascript
+                    done = true
+                    main.removeCallbacks(fb)
+                    if (r?.contains("ok") != true) fallback()
+                }
+            }
         }
 
         /** Botones de la notificación / pantalla bloqueada / auriculares → app web */

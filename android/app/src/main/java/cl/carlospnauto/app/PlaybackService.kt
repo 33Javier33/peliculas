@@ -65,7 +65,8 @@ class PlaybackService : Service() {
                 override fun onSeekTo(pos: Long) {
                     positionMs = pos
                     positionAt = android.os.SystemClock.elapsedRealtime()
-                    if (NativeResume.active) NativeResume.seek(pos) else MainActivity.sendAction("seek:$pos")
+                    if (NativePlayer.hasItem()) NativePlayer.seek(pos)
+                    else if (NativeResume.active) NativeResume.seek(pos) else MainActivity.sendAction("seek:$pos")
                     update()
                 }
                 override fun onCustomAction(action: String?, extras: android.os.Bundle?) {
@@ -94,8 +95,13 @@ class PlaybackService : Service() {
             }
             ACTION_STATE -> {
                 val fromPhone = intent.getBooleanExtra("native", false)
+                val fromPlayer = intent.getBooleanExtra("player", false)
                 // Suena el reproductor del teléfono: lo que diga la página (en pausa) no cuenta
                 if (!fromPhone && NativeResume.active) return START_NOT_STICKY
+                // Reproductor del teléfono para todo: con la app escondida, si la página habla de otra
+                // canción es que quedó atrasada (dormida mientras el teléfono siguió con la lista)
+                if (!fromPhone && NativePlayer.hasItem() && !MainActivity.isShown() &&
+                    (intent.getStringExtra("id") ?: "") != NativePlayer.currentId()) return START_NOT_STICKY
                 if (!intent.getBooleanExtra("visible", true)) {
                     stopEverything()
                     return START_NOT_STICKY
@@ -113,7 +119,7 @@ class PlaybackService : Service() {
                 positionAt = android.os.SystemClock.elapsedRealtime()
                 // Se guarda lo que suena: el play de la notificación lo retoma al instante aunque
                 // Android haya cerrado la página
-                if (!fromPhone && trackId.isNotEmpty()) NativeResume.save(this, org.json.JSONObject()
+                if ((!fromPhone || fromPlayer) && trackId.isNotEmpty()) NativeResume.save(this, org.json.JSONObject()
                     .put("id", trackId).put("title", title).put("artist", artist).put("album", album)
                     .put("artwork", intent.getStringExtra("artwork").orEmpty()).put("liked", liked)
                     .put("playing", playing).put("position", if (pos >= 0) pos else 0.0).put("duration", if (dur > 0 && dur.isFinite()) dur else 0.0)
@@ -290,14 +296,23 @@ class PlaybackService : Service() {
 
     // Pausa, siguiente y anterior: al reproductor del teléfono si es el que suena, si no a la página
     private fun doPause() {
+        // Reproductor del teléfono: pausa al instante aquí y la página se pone al día
+        if (NativePlayer.hasItem()) {
+            NativePlayer.pause("user")
+            MainActivity.sendAction("pause")
+            return
+        }
         if (NativeResume.active) NativeResume.pause() else MainActivity.sendAction("pause")
     }
     private fun doNext() {
+        // Reproductor del teléfono: lo hace la página (sabe la cola, la radio…); si está dormida, aquí
+        if (NativePlayer.hasItem()) return MainActivity.actionOr("next", 800) { NativePlayer.next() }
         if (NativeResume.active && NativeResume.next()) return
         if (NativeResume.active) NativeResume.stop()
         MainActivity.sendAction("next")
     }
     private fun doPrev() {
+        if (NativePlayer.hasItem()) return MainActivity.actionOr("prev", 800) { NativePlayer.prev() }
         if (NativeResume.active) NativeResume.prev() else MainActivity.sendAction("prev")
     }
 

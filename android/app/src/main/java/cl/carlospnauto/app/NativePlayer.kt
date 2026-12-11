@@ -1,0 +1,509 @@
+package cl.carlospnauto.app
+
+import android.content.Context
+import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.pow
+
+/**
+ * Reproductor del teléfono para TODA la música (como NewPipe), no solo cuando la página duerme.
+ *
+ * La página ya no suena: su elemento de audio pasa a ser un control remoto de este reproductor
+ * (ver lib/native-player.ts). Así no hay traspasos página ↔ teléfono al bloquear o al volver a la
+ * app (de ahí venían cortes y cambios de ecualizador), la siguiente canción queda cargada y empieza
+ * sin silencio, y cada canción suena a un volumen parejo.
+ *
+ * Si la página se duerme, este reproductor sigue solo con la lista que ella le dejó; al despertar,
+ * la página se pone al día con lo que suena aquí.
+ */
+object NativePlayer {
+    private const val TAG = "NativePlayer"
+    private val main = Handler(Looper.getMainLooper())
+    private var app: Context? = null
+    private var exo: ExoPlayer? = null
+    private var enhancer: LoudnessEnhancer? = null
+
+    /** La página lo está usando (opción activada y APK nueva) */
+    @Volatile var inUse = false
+        private set
+
+    // ===== Lo que pidió la página =====
+    private var pageVolume = 1f
+    private var normalize = true
+    private var repeatOne = false
+    /** Lo que sigue (lo manda la página): {id, src, title, artist, album, artwork, duration, liked} */
+    private var upcoming = ArrayList<JSONObject>()
+    private val history = ArrayList<JSONObject>()
+    /** Datos de la que suena (título, carátula…) */
+    private var cur: JSONObject? = null
+    private var gainDb = 0f
+
+    // ===== Estado para la página (se lee desde otro hilo) =====
+    @Volatile private var sSrc = ""
+    @Volatile private var sId = ""
+    @Volatile private var sPos = 0L
+    @Volatile private var sAt = 0L
+    @Volatile private var sDur = -1L
+    @Volatile private var sBuf = 0L
+    @Volatile private var sPlayWhen = false
+    @Volatile private var sPlaying = false
+    @Volatile private var sState = Player.STATE_IDLE
+    @Volatile private var sSpeed = 1f
+    @Volatile private var sSeeking = false
+    @Volatile private var itemGen = 0
+    @Volatile private var itemReason = ""
+    @Volatile private var pauseGen = 0
+    @Volatile private var pauseReason = ""
+    @Volatile private var playGen = 0
+    @Volatile private var errGen = 0
+    @Volatile private var err = ""
+    @Volatile private var endGen = 0
+    /** Motivo de la próxima pausa / cambio de canción pedido por un comando */
+    private var cmdPause: String? = null
+    private var cmdItem: String? = null
+
+    // ===== Uso desde la página =====
+
+    fun attach(c: Context) {
+        app = c.applicationContext
+        inUse = true
+        main.post { ensure() }
+    }
+
+    fun detach() {
+        inUse = false
+        main.post {
+            release()
+            cur = null
+            upcoming.clear()
+            history.clear()
+            sSrc = ""; sId = ""; sState = Player.STATE_IDLE; sPlayWhen = false; sPlaying = false
+        }
+    }
+
+    fun hasItem(): Boolean = inUse && sSrc.isNotEmpty()
+    fun currentId(): String = sId
+
+    private fun ensure(): ExoPlayer {
+        exo?.let { return it }
+        val c = app ?: throw IllegalStateException("sin contexto")
+        val p = ExoPlayer.Builder(c)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            // Audífonos desconectados: pausa (como Spotify)
+            .setHandleAudioBecomingNoisy(true)
+            // No se duerme la CPU ni el Wi-Fi mientras suena con la pantalla apagada
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            // Arranca apenas hay 0,5 s (el audio viene del propio teléfono) y guarda hasta 2 min
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 120_000, 500, 1_500).build())
+            .build()
+        p.addListener(listener)
+        exo = p
+        runCatching {
+            enhancer = LoudnessEnhancer(p.audioSessionId).apply { enabled = false }
+        }.onFailure { Log.w(TAG, "Sin LoudnessEnhancer: ${it.message}") }
+        main.removeCallbacks(ticker)
+        main.post(ticker)
+        return p
+    }
+
+    private fun release() {
+        main.removeCallbacks(ticker)
+        runCatching { enhancer?.release() }
+        enhancer = null
+        exo?.let { p ->
+            p.removeListener(listener)
+            runCatching { p.release() }
+        }
+        exo = null
+    }
+
+    private fun item(src: String, id: String): MediaItem = MediaItem.Builder().setUri(src).setMediaId(id).build()
+    private fun uriAt(p: ExoPlayer, i: Int): String = runCatching { p.getMediaItemAt(i).localConfiguration?.uri?.toString() }.getOrNull().orEmpty()
+
+    /** La página cambió de canción (o la misma con otra dirección) */
+    fun setSrc(src: String, id: String, meta: String?) = main.post {
+        if (!inUse) return@post
+        val p = ensure()
+        val m = meta?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (src.isEmpty()) {
+            p.stop()
+            p.clearMediaItems()
+            cur = null
+            snap()
+            return@post
+        }
+        val idx = p.currentMediaItemIndex
+        if (p.mediaItemCount > 0 && uriAt(p, idx) == src && p.playbackState != Player.STATE_IDLE) {
+            // Ya es la que suena (p. ej. pasó sola a ella sin silencio): solo se actualizan sus datos
+            if (m != null) cur = m
+            return@post
+        }
+        if (idx + 1 < p.mediaItemCount && uriAt(p, idx + 1) == src) {
+            // Ya estaba cargada a continuación: empieza al instante
+            if (m != null) pendingMeta = m
+            cmdItem = "page"
+            p.seekToNextMediaItem()
+            return@post
+        }
+        cur = m ?: JSONObject().put("id", id)
+        p.setMediaItem(item(src, id), 0L)
+        p.prepare()
+        itemGen++
+        itemReason = "page"
+        onNewItem()
+    }
+
+    private var pendingMeta: JSONObject? = null
+
+    fun play(reason: String = "page") = main.post {
+        if (!inUse) return@post
+        val p = exo ?: return@post
+        if (p.mediaItemCount == 0) return@post
+        if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+        if (p.playbackState == Player.STATE_IDLE) p.prepare()
+        if (!p.playWhenReady) {
+            playGen++
+            NativeEq.playStarting(app)
+            p.playWhenReady = true
+        }
+        if (reason != "page") report()
+        snap()
+    }
+
+    fun pause(reason: String = "page") = main.post {
+        val p = exo ?: return@post
+        if (p.playWhenReady) {
+            cmdPause = reason
+            p.playWhenReady = false
+        }
+        if (reason != "page") report()
+        snap()
+    }
+
+    fun seek(ms: Long) = main.post {
+        val p = exo ?: return@post
+        sSeeking = true
+        p.seekTo(ms.coerceAtLeast(0L))
+        sPos = ms
+        sAt = SystemClock.elapsedRealtime()
+        report()
+    }
+
+    fun setVolume(v: Float) = main.post {
+        pageVolume = v.coerceIn(0f, 1f)
+        applyVolume()
+    }
+
+    fun setSpeed(r: Float) = main.post {
+        val p = exo ?: return@post
+        val s = r.coerceIn(0.5f, 2f)
+        if (s != sSpeed) p.setPlaybackSpeed(s)
+        sSpeed = s
+    }
+
+    /** Lista que sigue (la página la manda cada vez que cambia) */
+    fun setUpcoming(json: String) = main.post {
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return@post
+        val arr = o.optJSONArray("items") ?: JSONArray()
+        upcoming = ArrayList((0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("src").isNotEmpty() })
+        repeatOne = o.optBoolean("repeatOne", false)
+        val norm = o.optBoolean("normalize", true)
+        if (norm != normalize) {
+            normalize = norm
+            applyGain(ramp = true)
+        }
+        ensureNext()
+    }
+
+    // ===== Botones del teléfono con la página dormida =====
+
+    /** Siguiente desde aquí mismo. false: no hay */
+    fun next(): Boolean {
+        val p = exo ?: return false
+        if (!inUse) return false
+        val idx = p.currentMediaItemIndex
+        if (idx + 1 < p.mediaItemCount) {
+            main.post {
+                cmdItem = "next"
+                p.seekToNextMediaItem()
+                p.playWhenReady = true
+            }
+            return true
+        }
+        val n = upcoming.firstOrNull() ?: return false
+        main.post {
+            cur?.let { history.add(it) }
+            upcoming.removeAt(0)
+            cur = n
+            p.setMediaItem(item(n.optString("src"), n.optString("id")), 0L)
+            p.prepare()
+            p.playWhenReady = true
+            itemGen++
+            itemReason = "next"
+            onNewItem()
+        }
+        return true
+    }
+
+    fun prev() = main.post {
+        val p = exo ?: return@post
+        if (p.currentPosition > 3000 || history.isEmpty()) {
+            p.seekTo(0L)
+            snap()
+            return@post
+        }
+        val back = history.removeAt(history.size - 1)
+        cur?.let { upcoming.add(0, it) }
+        cur = back
+        p.setMediaItem(item(back.optString("src"), back.optString("id")), 0L)
+        p.prepare()
+        p.playWhenReady = true
+        itemGen++
+        itemReason = "prev"
+        onNewItem()
+    }
+
+    // ===== Internos =====
+
+    /** La siguiente de la lista queda cargada detrás de la actual (empieza sin silencio) */
+    private fun ensureNext() {
+        val p = exo ?: return
+        if (p.mediaItemCount == 0) return
+        val idx = p.currentMediaItemIndex
+        val want = if (repeatOne) null else upcoming.firstOrNull()
+        val after = p.mediaItemCount - idx - 1
+        if (want == null) {
+            if (after > 0) p.removeMediaItems(idx + 1, p.mediaItemCount)
+            return
+        }
+        val src = want.optString("src")
+        if (after >= 1 && uriAt(p, idx + 1) == src) {
+            if (after > 1) p.removeMediaItems(idx + 2, p.mediaItemCount)
+        } else {
+            if (after > 0) p.removeMediaItems(idx + 1, p.mediaItemCount)
+            p.addMediaItem(item(src, want.optString("id")))
+        }
+        // Se mide su volumen antes de que empiece
+        val c = app ?: return
+        if (normalize) Loudness.request(c, keyOf(want.optString("id")), src) { }
+    }
+
+    private fun keyOf(id: String) = id.removePrefix("yta-")
+
+    private fun onNewItem() {
+        val p = exo
+        sSrc = p?.let { uriAt(it, it.currentMediaItemIndex) }.orEmpty()
+        sId = p?.currentMediaItem?.mediaId.orEmpty()
+        err = ""
+        applyGain(ramp = false)
+        ensureNext()
+        snap()
+        report()
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val p = exo ?: return
+            // Los cambios hechos con setMediaItem ya se cuentan en setSrc / next / prev
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
+            val src = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
+            // Pasó a la siguiente: la anterior queda en el historial y se carga la que viene
+            cur?.let { history.add(it); if (history.size > 50) history.removeAt(0) }
+            val fromList = upcoming.firstOrNull()?.takeIf { it.optString("src") == src }
+            if (fromList != null) upcoming.removeAt(0)
+            cur = pendingMeta ?: fromList ?: JSONObject().put("id", mediaItem?.mediaId.orEmpty())
+            pendingMeta = null
+            val idx = p.currentMediaItemIndex
+            if (idx > 0) p.removeMediaItems(0, idx)
+            itemGen++
+            itemReason = cmdItem ?: if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) "auto" else "next"
+            cmdItem = null
+            onNewItem()
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_READY) sSeeking = false
+            if (state == Player.STATE_ENDED) endGen++
+            snap()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) {
+                pauseGen++
+                pauseReason = cmdPause ?: when (reason) {
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "focus"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "noisy"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "end"
+                    else -> "other"
+                }
+                cmdPause = null
+                NativeEq.playPaused()
+                report()
+            }
+            snap()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
+            snap()
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            snap()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.w(TAG, "Error: ${error.errorCodeName} ${error.message}")
+            err = error.errorCodeName
+            errGen++
+            snap()
+        }
+    }
+
+    private fun snap() {
+        val p = exo ?: return
+        sState = p.playbackState
+        sPlayWhen = p.playWhenReady
+        sPlaying = p.isPlaying
+        sPos = p.currentPosition
+        sAt = SystemClock.elapsedRealtime()
+        val d = p.duration
+        sDur = if (d == C.TIME_UNSET) -1L else d
+        sBuf = p.bufferedPosition
+        if (sSrc.isEmpty() && p.mediaItemCount > 0) {
+            sSrc = uriAt(p, p.currentMediaItemIndex)
+            sId = p.currentMediaItem?.mediaId.orEmpty()
+        }
+    }
+
+    // Mientras suena: posición al día y aviso de que hay sonido (así nada lo trae adelante)
+    private val ticker = object : Runnable {
+        override fun run() {
+            val p = exo ?: return
+            snap()
+            if (p.isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
+            main.postDelayed(this, if (p.isPlaying) 250L else 1000L)
+        }
+    }
+
+    /** Estado para la página (JSON). La posición se calcula al momento */
+    fun state(): String {
+        val now = SystemClock.elapsedRealtime()
+        var pos = sPos
+        if (sPlaying && !sSeeking) pos += ((now - sAt) * sSpeed).toLong()
+        if (sDur > 0) pos = pos.coerceAtMost(sDur)
+        return JSONObject()
+            .put("src", sSrc).put("id", sId)
+            .put("pos", pos).put("dur", sDur).put("buf", sBuf)
+            .put("pw", sPlayWhen).put("playing", sPlaying).put("state", sState).put("seeking", sSeeking)
+            .put("itemGen", itemGen).put("itemReason", itemReason)
+            .put("pauseGen", pauseGen).put("pauseReason", pauseReason).put("playGen", playGen)
+            .put("errGen", errGen).put("err", err).put("endGen", endGen)
+            .put("gain", gainDb.toDouble())
+            .toString()
+    }
+
+    // ===== Volumen =====
+
+    private fun applyVolume() {
+        val p = exo ?: return
+        // Bajar: con el volumen del reproductor. Subir: con el realce de volumen del teléfono
+        val cut = if (gainDb < 0) 10f.pow(gainDb / 20f) else 1f
+        p.volume = pageVolume * cut
+        enhancer?.let { e ->
+            runCatching {
+                if (gainDb > 0.2f) {
+                    e.setTargetGain((gainDb * 100).toInt())
+                    e.enabled = true
+                } else e.enabled = false
+            }
+        }
+    }
+
+    private fun applyGain(ramp: Boolean) {
+        val c = app ?: return
+        val id = keyOf(sId.ifEmpty { cur?.optString("id").orEmpty() })
+        if (!normalize || id.isEmpty()) {
+            setGain(0f, ramp)
+            return
+        }
+        val known = Loudness.measured(c, id)
+        if (known != null) return setGain(Loudness.gainFor(known), ramp)
+        // Aún no medida: suena tal cual y, apenas se mide (1-2 s), se ajusta de a poco
+        setGain(0f, false)
+        val src = sSrc
+        if (src.isEmpty()) return
+        Loudness.request(c, id, src) { db ->
+            if (keyOf(sId) == id && normalize) setGain(Loudness.gainFor(db), ramp = true)
+        }
+    }
+
+    private fun setGain(target: Float, ramp: Boolean) {
+        main.removeCallbacks(rampStep)
+        if (!ramp || kotlin.math.abs(target - gainDb) < 0.3f) {
+            gainDb = target
+            applyVolume()
+            return
+        }
+        rampTarget = target
+        main.post(rampStep)
+    }
+
+    private var rampTarget = 0f
+    private val rampStep = object : Runnable {
+        override fun run() {
+            val d = rampTarget - gainDb
+            if (kotlin.math.abs(d) <= 0.25f) {
+                gainDb = rampTarget
+                applyVolume()
+                return
+            }
+            gainDb += if (d > 0) 0.25f else -0.25f
+            applyVolume()
+            main.postDelayed(this, 60)
+        }
+    }
+
+    // ===== Notificación, pantalla bloqueada y widget =====
+
+    /** Le cuenta a la notificación lo que suena aquí (sirve sobre todo con la página dormida) */
+    private fun report() {
+        val c = app ?: return
+        val t = cur ?: return
+        val i = Intent(c, PlaybackService::class.java).apply {
+            action = PlaybackService.ACTION_STATE
+            putExtra("native", true)
+            putExtra("player", true)
+            putExtra("title", t.optString("title"))
+            putExtra("artist", t.optString("artist"))
+            putExtra("album", t.optString("album"))
+            putExtra("artwork", t.optString("artwork"))
+            putExtra("playing", sPlayWhen)
+            putExtra("visible", true)
+            putExtra("liked", t.optBoolean("liked"))
+            putExtra("id", t.optString("id").ifEmpty { sId })
+            putExtra("position", sPos / 1000.0)
+            putExtra("duration", if (sDur > 0) sDur / 1000.0 else t.optDouble("duration", 0.0))
+            // Para retomar con la app cerrada: lo que sigue
+            putExtra("upcoming", JSONArray(upcoming.take(20)).toString())
+        }
+        // Sin título (la página aún no mandó los datos): no se pisa lo que muestra la notificación
+        if (t.optString("title").isEmpty()) return
+        runCatching { ContextCompat.startForegroundService(c, i) }.onFailure { runCatching { c.startService(i) } }
+    }
+}

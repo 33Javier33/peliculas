@@ -42,6 +42,7 @@ import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import { startTiming } from '@/lib/start-timing'
+import { nativePlayerOn, installNativeFacade } from '@/lib/native-player'
 import { startTaste, rankForRadio, favoriteArtists } from '@/lib/taste'
 import { getSegments, usableSegments, skipTarget, getSkipOfftopic, type Segment } from '@/lib/skip-segments'
 import type { AudioCandidate } from '@/lib/audio-sources'
@@ -145,6 +146,15 @@ const clockSeconds = (d?: string) => {
 
 export default function MusicPlayerBar() {
   const playerRef = useRef<HTMLVideoElement>(null)
+  // Reproductor del teléfono para toda la música (opción beta): el <audio> pasa a ser su control remoto
+  const facadeOffRef = useRef<(() => void) | null>(null)
+  const audioRefCb = useCallback((node: HTMLAudioElement | null) => {
+    ;(playerRef as React.MutableRefObject<HTMLVideoElement | null>).current = node as unknown as HTMLVideoElement | null
+    if (node && nativePlayerOn()) {
+      facadeOffRef.current?.()
+      facadeOffRef.current = installNativeFacade(node)
+    }
+  }, [])
   const [isSeeking, setIsSeeking] = useState(false)
   const isSeekingRef = useRef(false)
   isSeekingRef.current = isSeeking
@@ -824,6 +834,8 @@ export default function MusicPlayerBar() {
     }
     if (!useAudio || !srcIdRef.current || srcIdRef.current === currentId) return
     srcIdRef.current = null
+    // Reproductor del teléfono: no se corta (puede que ya esté sonando la nueva, sin silencio)
+    if (nativePlayerOn()) return
     const el = playerRef.current as unknown as HTMLMediaElement | null
     if (!el) return
     try {
@@ -3543,7 +3555,7 @@ export default function MusicPlayerBar() {
                 </div>
                 <audio
                   key={eqActive ? `eq-${eqEpoch}` : 'plain'}
-                  ref={playerRef as unknown as React.Ref<HTMLAudioElement>}
+                  ref={audioRefCb}
                   crossOrigin={eqActive ? 'anonymous' : undefined}
                   src={audioUrl}
                   preload="auto"

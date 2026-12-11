@@ -24,7 +24,7 @@ import {
   ChevronRight,
   Info,
   Watch,
-  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer, Scissors } from 'lucide-react'
+  Users, AudioLines, HardDriveDownload, TvMinimalPlay, EyeOff, ShieldCheck, MonitorPlay, Timer, Scissors, Cpu, Volume2 } from 'lucide-react'
 import { useEqStore, EQ_PRESETS } from '@/store/eqStore'
 import { useMusicStore } from '@/store/musicStore'
 import { useBlockStore } from '@/store/blockStore'
@@ -40,6 +40,7 @@ import { importSiblingLibrary, otherAppName } from '@/lib/sibling-library'
 import ShareAppButton from '@/components/ShareAppButton'
 import { userOffsetMs, setUserOffsetMs } from '@/lib/av-sync'
 import { useSkipOfftopic, setSkipOfftopic } from '@/lib/skip-segments'
+import { nativePlayerAvailable, getNativePlayerPref, setNativePlayerPref, getNormalize, setNormalize } from '@/lib/native-player'
 import { readStartTimes, clearStartTimes, START_TIMES_EVENT, type StartTime } from '@/lib/start-timing'
 import { THEMES, getTheme, setTheme, type ThemeId } from '@/lib/theme'
 
@@ -162,6 +163,7 @@ export default function SettingsClient() {
           <LandLayoutRow />
           <AvSyncRow />
           <StartSpeedRow />
+          <NativePlayerRows />
           <SkipOfftopicRow />
           <Row icon={<Sparkles className="w-4 h-4" />} title="Audio en alta calidad" desc="Al escuchar con internet: la mejor calidad disponible, también los originales de archive.org (FLAC, MP3 320). Gasta más datos">
             <Switch on={audioBoost} onChange={(v) => useMusicStore.getState().setAudioBoost(v)} label="Audio en alta calidad" />
@@ -467,6 +469,51 @@ function AvSyncRow() {
         </button>
       </div>
     </Row>
+  )
+}
+
+/** Reproductor del teléfono para toda la música (beta) y volumen parejo entre canciones */
+function NativePlayerRows() {
+  const [avail, setAvail] = useState(false)
+  const [on, setOn] = useState(false)
+  const [norm, setNorm] = useState(true)
+  useEffect(() => {
+    setAvail(nativePlayerAvailable())
+    setOn(getNativePlayerPref())
+    setNorm(getNormalize())
+  }, [])
+  if (!avail) return null
+  return (
+    <>
+      <Row
+        icon={<Cpu className="w-4 h-4" />}
+        title="Reproductor del teléfono (beta)"
+        desc="La música suena directo en el teléfono, como NewPipe: sin cortes al bloquear o volver a la app, y la siguiente canción empieza sin silencio. Al cambiarlo, el reproductor se reinicia en la misma canción"
+      >
+        <Switch
+          on={on}
+          onChange={(v) => {
+            setNativePlayerPref(v)
+            setOn(v)
+            // El reproductor se arma de nuevo (sigue en la misma canción y segundo)
+            window.setTimeout(() => window.location.reload(), 300)
+          }}
+          label="Reproductor del teléfono"
+        />
+      </Row>
+      {on && (
+        <Row icon={<Volume2 className="w-4 h-4" />} title="Volumen parejo" desc="Todas las canciones suenan a un volumen parecido: las muy fuertes bajan un poco y las suaves suben">
+          <Switch
+            on={norm}
+            onChange={(v) => {
+              setNormalize(v)
+              setNorm(v)
+            }}
+            label="Volumen parejo"
+          />
+        </Row>
+      )}
+    </>
   )
 }
 

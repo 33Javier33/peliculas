@@ -1,0 +1,535 @@
+'use client'
+
+import { getNative } from '@/lib/native'
+import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
+import { ytIdOf } from '@/lib/pip'
+import type { MusicVideo } from '@/lib/youtube-music'
+
+// ===== Reproductor del teléfono para toda la música (APK con NativePlayer) =====
+// El <audio> de la página deja de sonar: se convierte en un control remoto del reproductor del
+// teléfono (ExoPlayer, como NewPipe). Todo el código del reproductor sigue usando el mismo
+// elemento (play, pause, currentTime, eventos…) sin saber que el sonido sale de otro lado.
+// Las direcciones que no son del teléfono (radios en vivo, enlaces externos) suenan en la página
+// como siempre.
+
+type NP = {
+  npAttach(): void
+  npDetach(): void
+  npSrc(src: string, id: string, meta: string | null): void
+  npPlay(): void
+  npPause(): void
+  npSeek(ms: number): void
+  npVolume(v: number): void
+  npSpeed(r: number): void
+  npUpcoming(json: string): void
+  npState(): string
+}
+
+type State = {
+  src: string
+  id: string
+  pos: number
+  dur: number
+  buf: number
+  pw: boolean
+  playing: boolean
+  state: number
+  seeking: boolean
+  itemGen: number
+  itemReason: string
+  pauseGen: number
+  pauseReason: string
+  playGen: number
+  errGen: number
+  err: string
+  endGen: number
+}
+
+const KEY = 'cpn-native-player'
+const NORM_KEY = 'cpn-normalize'
+
+const np = (): NP | null => {
+  const n = getNative() as unknown as Partial<NP> | null
+  return n && typeof n.npState === 'function' ? (n as NP) : null
+}
+
+/** ¿La APK trae el reproductor del teléfono? */
+export const nativePlayerAvailable = () => !!np()
+
+/** Opción (beta): reproductor del teléfono para toda la música */
+export function getNativePlayerPref(): boolean {
+  try {
+    return localStorage.getItem(KEY) === '1'
+  } catch {
+    return false
+  }
+}
+export function setNativePlayerPref(on: boolean) {
+  try {
+    localStorage.setItem(KEY, on ? '1' : '0')
+  } catch {}
+  if (!on) np()?.npDetach()
+}
+export const nativePlayerOn = () => nativePlayerAvailable() && getNativePlayerPref()
+
+/** Volumen parejo entre canciones (con el reproductor del teléfono) */
+export function getNormalize(): boolean {
+  try {
+    return localStorage.getItem(NORM_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+export function setNormalize(on: boolean) {
+  try {
+    localStorage.setItem(NORM_KEY, on ? '1' : '0')
+  } catch {}
+  sendUpcoming()
+}
+
+const base = () => {
+  try {
+    return getNative()?.audioBase() ?? ''
+  } catch {
+    return ''
+  }
+}
+const isPhoneSrc = (src: string) => {
+  const b = base()
+  return !!b && !!src && src.startsWith(b)
+}
+const noQuery = (s: string) => s.replace(/\?.*$/, '')
+
+/** Dirección del teléfono para una canción de la cola (null si no tiene) */
+function srcFor(t: { id: string; audioUrl?: string; streamUrl?: string; description?: string }): string | null {
+  if (t.streamUrl) return null
+  const b = base()
+  if (!b) return null
+  if (t.audioUrl) {
+    if (/^https:\/\/([a-z0-9-]+\.)*archive\.org\//.test(t.audioUrl)) return `${b}/f?u=${encodeURIComponent(t.audioUrl)}`
+    return t.audioUrl.startsWith(b) ? t.audioUrl : null
+  }
+  const yt = ytIdOf(t)
+  return yt ? `${b}/yt/${yt}` : null
+}
+
+function metaOf(t: MusicVideo | undefined) {
+  if (!t) return null
+  // (Igual que lo que la página manda a la notificación)
+  return {
+    id: t.id,
+    title: t.title.replace(/^[^-–]+[-–]\s*/, '') || t.title,
+    artist: t.channelTitle || parseTrackMeta(t).artist,
+    album: (t as { album?: string }).album || '',
+    artwork: t.thumbnail?.startsWith('http') ? t.thumbnail : '',
+    liked: useMusicStore.getState().isSaved(t.id),
+  }
+}
+
+// ===== Lista que sigue: el teléfono la deja cargada (sin silencio) y sigue solo si la página duerme =====
+let upTimer = 0
+function sendUpcoming() {
+  const n = np()
+  if (!n || !getNativePlayerPref()) return
+  window.clearTimeout(upTimer)
+  upTimer = window.setTimeout(() => {
+    const st = useMusicStore.getState()
+    const items: unknown[] = []
+    for (const t of st.queue.slice(st.currentIndex + 1, st.currentIndex + 8)) {
+      const src = srcFor(t)
+      // Una que el teléfono no sabe sonar (radio en vivo, enlace externo): ahí se detiene
+      if (!src) break
+      items.push({ ...metaOf(t), src })
+    }
+    try {
+      n.npUpcoming(JSON.stringify({ items, repeatOne: st.repeatMode === 'one', normalize: getNormalize() }))
+    } catch {}
+  }, 250)
+}
+
+let storeHooked = false
+function hookStore() {
+  if (storeHooked) return
+  storeHooked = true
+  let prev = useMusicStore.getState()
+  useMusicStore.subscribe((s) => {
+    if (s.queue !== prev.queue || s.currentIndex !== prev.currentIndex || s.repeatMode !== prev.repeatMode) sendUpcoming()
+    prev = s
+  })
+}
+
+/**
+ * Convierte el <audio> del reproductor en control remoto del reproductor del teléfono.
+ * Devuelve la función que lo deshace.
+ */
+export function installNativeFacade(el: HTMLMediaElement): () => void {
+  const n = np()
+  if (!n) return () => {}
+  if ((el as unknown as { __np?: boolean }).__np) return () => {}
+  ;(el as unknown as { __np?: boolean }).__np = true
+  n.npAttach()
+  hookStore()
+
+  const proto = HTMLMediaElement.prototype
+  const d = (k: string) => Object.getOwnPropertyDescriptor(proto, k) ?? Object.getOwnPropertyDescriptor(HTMLElement.prototype, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)
+  const origSet = Element.prototype.setAttribute
+  const origRemove = Element.prototype.removeAttribute
+  const origGet = Element.prototype.getAttribute
+  const origLoad = proto.load
+  const origPlay = proto.play
+  const origPause = proto.pause
+
+  // Estado del control remoto
+  let phone = false // la dirección actual suena en el teléfono
+  let fsrc = ''
+  let paused = true
+  let volume = 1
+  let muted = false
+  let rate = 1
+  let st: State | null = null
+  let stAt = 0
+  let seekingUntil = 0
+  let readyFired = false
+  let lastDur = -1
+  let wasPlaying = false
+  let lastErr = 0
+  let lastEnd = 0
+  let lastItem = -1
+  let lastPause = -1
+  let lastPlay = -1
+  let errorObj: { code: number; message: string } | null = null
+  // Pausa del «load()» (HTML pausa al recargar): si en seguida piden play, no se corta nada
+  let loadPauseTimer = 0
+
+  const fire = (type: string) => el.dispatchEvent(new Event(type))
+
+  const poll = () => {
+    try {
+      st = JSON.parse(n.npState()) as State
+      stAt = performance.now()
+    } catch {
+      st = null
+    }
+    return st
+  }
+
+  const sendVolume = () => {
+    try {
+      n.npVolume(muted ? 0 : volume)
+    } catch {}
+  }
+
+  /** Usar la página para esta dirección (no es del teléfono) */
+  const toWeb = (src: string) => {
+    if (phone) {
+      try {
+        n.npSrc('', '', null)
+      } catch {}
+    }
+    phone = false
+    fsrc = src
+    if (src) origSet.call(el, 'src', src)
+    else origRemove.call(el, 'src')
+  }
+
+  let clearTimer = 0
+  const setSrc = (src: string) => {
+    src = src || ''
+    window.clearTimeout(clearTimer)
+    // Sin dirección por un instante (la página busca la de la canción nueva): el teléfono sigue
+    // sonando; si en 2 s no llega otra, se suelta
+    if (!src && phone) {
+      clearTimer = window.setTimeout(() => toWeb(''), 2000)
+      return
+    }
+    if (!isPhoneSrc(src)) return toWeb(src)
+    if (!phone) {
+      // Dejaba de sonar en la página: se suelta
+      try {
+        origPause.call(el)
+      } catch {}
+      if (origGet.call(el, 'src')) {
+        origRemove.call(el, 'src')
+        origLoad.call(el)
+      }
+    }
+    phone = true
+    const same = fsrc && noQuery(fsrc) === noQuery(src)
+    const healthy = st && st.src && noQuery(st.src) === noQuery(src) && (st.state === 2 || st.state === 3) && !errorObj
+    fsrc = src
+    // La misma canción con otra dirección (reintentos de la página): si el teléfono la está
+    // sonando bien, no se toca (sin corte)
+    if (same && healthy) return
+    errorObj = null
+    readyFired = false
+    lastDur = -1
+    const s = useMusicStore.getState()
+    const cur = s.queue[s.currentIndex]
+    const curSrc = cur ? srcFor(cur) : null
+    const meta = cur && curSrc && noQuery(curSrc) === noQuery(src) ? metaOf(cur) : null
+    try {
+      n.npSrc(src, meta?.id ?? cur?.id ?? '', meta ? JSON.stringify(meta) : null)
+    } catch {}
+    fire('loadstart')
+    sendUpcoming()
+  }
+
+  const define = (k: string, get: () => unknown, set?: (v: never) => void) => {
+    const od = d(k)
+    Object.defineProperty(el, k, {
+      configurable: true,
+      get() {
+        return phone ? get() : od?.get?.call(el)
+      },
+      set(v) {
+        if (phone && set) set(v as never)
+        else if (!phone && k === 'src') setSrc(String(v))
+        else od?.set?.call(el, v)
+      },
+    })
+  }
+
+  const posNow = () => {
+    if (!st) return 0
+    let p = st.pos / 1000
+    if (st.playing && !st.seeking && performance.now() > seekingUntil) p += ((performance.now() - stAt) / 1000) * rate
+    return st.dur > 0 ? Math.min(p, st.dur / 1000) : p
+  }
+
+  define('src', () => fsrc, (v: string) => setSrc(String(v)))
+  define('currentSrc', () => fsrc)
+  define('paused', () => paused)
+  define('ended', () => !!st && st.state === 4)
+  define('duration', () => (st && st.dur > 0 ? st.dur / 1000 : NaN))
+  define('readyState', () => (!st || !st.src ? 0 : st.state === 3 ? 4 : st.state === 4 ? 4 : st.dur > 0 ? 2 : 1))
+  define('networkState', () => (st && st.state === 2 ? 2 : 1))
+  define('seeking', () => performance.now() < seekingUntil || !!st?.seeking)
+  define('error', () => errorObj)
+  define('buffered', () => {
+    const end = st ? st.buf / 1000 : 0
+    return { length: end > 0 ? 1 : 0, start: () => 0, end: () => end }
+  })
+  define(
+    'currentTime',
+    () => posNow(),
+    (v: number) => {
+      const t = Math.max(0, Number(v) || 0)
+      try {
+        n.npSeek(Math.round(t * 1000))
+      } catch {}
+      if (st) {
+        st = { ...st, pos: t * 1000 }
+        stAt = performance.now()
+      }
+      seekingUntil = performance.now() + 400
+      fire('seeking')
+      window.setTimeout(() => {
+        fire('seeked')
+        fire('timeupdate')
+      }, 120)
+    }
+  )
+  // Volumen y silencio: siempre se recuerdan (también al pasar de la página al teléfono)
+  Object.defineProperty(el, 'volume', {
+    configurable: true,
+    get: () => volume,
+    set(v: number) {
+      volume = Math.min(1, Math.max(0, Number(v)))
+      if (phone) sendVolume()
+      else d('volume')?.set?.call(el, volume)
+      fire('volumechange')
+    },
+  })
+  Object.defineProperty(el, 'muted', {
+    configurable: true,
+    get: () => muted,
+    set(v: boolean) {
+      muted = !!v
+      if (phone) sendVolume()
+      else d('muted')?.set?.call(el, muted)
+      fire('volumechange')
+    },
+  })
+  Object.defineProperty(el, 'playbackRate', {
+    configurable: true,
+    get: () => rate,
+    set(v: number) {
+      rate = Number(v) || 1
+      if (phone) {
+        try {
+          n.npSpeed(rate)
+        } catch {}
+      } else d('playbackRate')?.set?.call(el, rate)
+    },
+  })
+
+  Object.defineProperty(el, 'setAttribute', {
+    configurable: true,
+    value(name: string, value: string) {
+      if (name.toLowerCase() === 'src') return setSrc(String(value))
+      return origSet.call(el, name, value)
+    },
+  })
+  Object.defineProperty(el, 'removeAttribute', {
+    configurable: true,
+    value(name: string) {
+      if (name.toLowerCase() === 'src') return setSrc('')
+      return origRemove.call(el, name)
+    },
+  })
+  Object.defineProperty(el, 'getAttribute', {
+    configurable: true,
+    value(name: string) {
+      if (name.toLowerCase() === 'src' && phone) return fsrc
+      return origGet.call(el, name)
+    },
+  })
+  Object.defineProperty(el, 'load', {
+    configurable: true,
+    value() {
+      if (!phone) return origLoad.call(el)
+      // Como en HTML: recargar deja en pausa (si en seguida piden play, el teléfono no se corta)
+      if (!paused) {
+        paused = true
+        window.clearTimeout(loadPauseTimer)
+        loadPauseTimer = window.setTimeout(() => {
+          if (paused) {
+            try {
+              n.npPause()
+            } catch {}
+          }
+        }, 1500)
+      }
+      readyFired = false
+      fire('loadstart')
+    },
+  })
+  Object.defineProperty(el, 'play', {
+    configurable: true,
+    value() {
+      if (!phone) return origPlay.call(el)
+      window.clearTimeout(loadPauseTimer)
+      const was = paused
+      paused = false
+      sendVolume()
+      try {
+        n.npPlay()
+      } catch {}
+      if (was) fire('play')
+      return Promise.resolve()
+    },
+  })
+  Object.defineProperty(el, 'pause', {
+    configurable: true,
+    value() {
+      if (!phone) return origPause.call(el)
+      window.clearTimeout(loadPauseTimer)
+      const was = !paused
+      paused = true
+      try {
+        n.npPause()
+      } catch {}
+      if (was) fire('pause')
+    },
+  })
+
+  // La dirección que React ya le puso antes de esto
+  const initial = origGet.call(el, 'src')
+  if (initial) setSrc(initial)
+
+  // ===== Lo que pasa en el teléfono → eventos del elemento =====
+  const tick = () => {
+    if (!el.isConnected) return stop()
+    if (!phone) return
+    const s = poll()
+    if (!s) return
+    const store = useMusicStore.getState()
+
+    // Pasó a otra canción por su cuenta (terminó la anterior sin silencio, o los botones del
+    // teléfono con la página dormida)
+    if (lastItem < 0) lastItem = s.itemGen
+    if (s.itemGen !== lastItem) {
+      lastItem = s.itemGen
+      if (s.itemReason !== 'page' && s.id) {
+        const cur = store.queue[store.currentIndex]
+        const k = store.queue.findIndex((t) => t.id === s.id)
+        if (cur && cur.id !== s.id && k >= 0) {
+          fsrc = s.src
+          readyFired = false
+          if (s.itemReason === 'auto' && k === store.currentIndex + 1) {
+            // Terminó la anterior: la página sigue su camino de siempre (historial, radio…)
+            fire('ended')
+          } else store.playIndex(k)
+        }
+      }
+    }
+
+    // Pausa o play que no pidió la página (botones del teléfono, audífonos desconectados, otra app)
+    if (lastPause < 0) lastPause = s.pauseGen
+    if (lastPlay < 0) lastPlay = s.playGen
+    if (s.pauseGen !== lastPause) {
+      lastPause = s.pauseGen
+      if (!s.pw && !paused && s.pauseReason !== 'page' && s.pauseReason !== 'end') {
+        // Primero la intención (así la página no lo toma como una interrupción a retomar)
+        store.setIsPlaying(false)
+        paused = true
+        fire('pause')
+      }
+    }
+    if (s.playGen !== lastPlay) {
+      lastPlay = s.playGen
+      if (s.pw && paused) {
+        store.setIsPlaying(true)
+        paused = false
+        fire('play')
+      }
+    }
+
+    if (s.dur > 0 && s.dur !== lastDur) {
+      lastDur = s.dur
+      fire('durationchange')
+    }
+    if (!readyFired && s.src && noQuery(s.src) === noQuery(fsrc) && (s.state === 3 || s.dur > 0)) {
+      readyFired = true
+      fire('loadedmetadata')
+      fire('loadeddata')
+      fire('canplay')
+      fire('canplaythrough')
+    }
+    if (s.playing && !wasPlaying) fire('playing')
+    if (!s.playing && wasPlaying && s.pw && s.state === 2) fire('waiting')
+    wasPlaying = s.playing
+
+    if (lastErr === 0) lastErr = s.errGen || -1
+    if (s.errGen > 0 && s.errGen !== lastErr) {
+      lastErr = s.errGen
+      errorObj = { code: 2, message: s.err || 'error' }
+      fire('error')
+    }
+    if (lastEnd === 0) lastEnd = s.endGen || -1
+    if (s.endGen > 0 && s.endGen !== lastEnd) {
+      lastEnd = s.endGen
+      // Terminó y no había otra cargada (fin de la cola, repetir una…)
+      fire('timeupdate')
+      if (!paused) {
+        paused = true
+        fire('pause')
+      }
+      fire('ended')
+      return
+    }
+    if (s.playing || performance.now() < seekingUntil + 300) fire('timeupdate')
+  }
+  let timer = window.setInterval(tick, 250)
+  const onVis = () => {
+    // Al volver a la app: se pone al día al instante
+    if (document.visibilityState === 'visible') tick()
+  }
+  document.addEventListener('visibilitychange', onVis)
+  function stop() {
+    window.clearInterval(timer)
+    timer = 0
+    document.removeEventListener('visibilitychange', onVis)
+  }
+  return stop
+}
