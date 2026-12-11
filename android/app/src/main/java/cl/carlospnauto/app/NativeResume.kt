@@ -117,7 +117,7 @@ object NativeResume {
     }
 
     /** Segundo (ms) en que va lo que suena aquí, sin apagarlo; -1 si no suena nada aquí */
-    fun peek(): Long = if (!active) -1L else position()
+    fun peek(): Long = if (!active || !playing) -1L else position()
 
     private fun playTrack(t: JSONObject, fromMs: Long, keepRetries: Boolean = false) {
         val c = app ?: return
@@ -173,6 +173,14 @@ object NativeResume {
         val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setOnAudioFocusChangeListener({ f ->
+                // Pasando la canción a la app: la página empieza a cargarla en silencio y Android le
+                // da el foco de audio. NO es otra app: este sigue sonando hasta que la página lo tome
+                // (antes se pausaba aquí y ese era el corte al abrir la app)
+                if (handingOver && MainActivity.isShown() &&
+                    (f == android.media.AudioManager.AUDIOFOCUS_LOSS || f == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)) {
+                    if (f == android.media.AudioManager.AUDIOFOCUS_LOSS) dropFocus()
+                    return@setOnAudioFocusChangeListener
+                }
                 when (f) {
                     android.media.AudioManager.AUDIOFOCUS_LOSS -> { pausedByFocus = false; pause(); dropFocus() }
                     android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { pausedByFocus = true; pause() }
@@ -322,7 +330,13 @@ object NativeResume {
             }
             if (res.contains("silent")) {
                 // Sigue sonando aquí hasta que la página lo tome; si en 16 s no lo tomó, sigue aquí
-                main.postDelayed({ if (active) handingOver = false }, 16000)
+                main.postDelayed({
+                    if (active) {
+                        handingOver = false
+                        // La página no la tomó: este sigue y recupera el foco de audio
+                        if (playing) askFocus()
+                    }
+                }, 21000)
                 return@evalOnPage
             }
             if (prepared) runCatching { player?.pause() }
