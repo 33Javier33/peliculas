@@ -64,7 +64,10 @@ class PlayerWidget : AppWidgetProvider() {
             val ids = runCatching { manager.getAppWidgetIds(ComponentName(c, PlayerWidget::class.java)) }.getOrNull()
             if (ids == null || ids.isEmpty()) return
             val small = art?.let { scaled(it) }
-            val build = { layout: Int -> views(c, layout, title, artist, playing, liked, small, live) }
+            // Colores de la carátula para el fondo: la carátula en 12x12, que al agrandarse queda
+            // difuminada (Android 12+: antes el fondo no recorta las esquinas redondeadas)
+            val glow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) art?.let { runCatching { Bitmap.createScaledBitmap(it, 12, 12, true) }.getOrNull() } else null
+            val build = { layout: Int -> views(c, layout, title, artist, playing, liked, small, live, glow) }
             for (id in ids) {
                 val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     // Android 12+: el teléfono elige solo el diseño según el tamaño (también al agrandarlo)
@@ -83,8 +86,16 @@ class PlayerWidget : AppWidgetProvider() {
             return LAYOUTS.lastOrNull { (_, mw, mh) -> w >= mw && h >= mh }?.first ?: R.layout.widget_player
         }
 
-        private fun views(c: Context, layout: Int, title: String?, artist: String?, playing: Boolean, liked: Boolean, art: Bitmap?, live: Boolean): RemoteViews {
+        private fun views(c: Context, layout: Int, title: String?, artist: String?, playing: Boolean, liked: Boolean, art: Bitmap?, live: Boolean, glow: Bitmap?): RemoteViews {
             val v = RemoteViews(c.packageName, layout)
+            if (glow != null) {
+                v.setImageViewBitmap(R.id.widget_glow, glow)
+                v.setViewVisibility(R.id.widget_glow, android.view.View.VISIBLE)
+                v.setViewVisibility(R.id.widget_shade, android.view.View.VISIBLE)
+            } else {
+                v.setViewVisibility(R.id.widget_glow, android.view.View.GONE)
+                v.setViewVisibility(R.id.widget_shade, android.view.View.GONE)
+            }
             v.setTextViewText(R.id.widget_title, title?.ifBlank { null } ?: c.getString(R.string.app_name))
             v.setTextViewText(R.id.widget_artist, artist?.ifBlank { null } ?: "Toca para abrir la música")
             if (art != null) v.setImageViewBitmap(R.id.widget_art, art) else v.setImageViewResource(R.id.widget_art, R.mipmap.ic_launcher)
@@ -127,7 +138,8 @@ class PlayerWidget : AppWidgetProvider() {
 
         /** Carátula chica (el widget tiene un límite de tamaño para las imágenes) */
         private fun scaled(b: Bitmap): Bitmap {
-            val max = 180
+            // (Nítida también en el widget grande; el límite de memoria del widget alcanza de sobra)
+            val max = 360
             if (b.width <= max && b.height <= max) return b
             val ratio = minOf(max.toFloat() / b.width, max.toFloat() / b.height)
             return Bitmap.createScaledBitmap(b, (b.width * ratio).toInt().coerceAtLeast(1), (b.height * ratio).toInt().coerceAtLeast(1), true)

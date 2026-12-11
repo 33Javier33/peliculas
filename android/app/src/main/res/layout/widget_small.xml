@@ -1,15 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Widget: chico (2x1). Todos los diseños tienen las mismas piezas (las que no caben van ocultas) -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
+    android:clipToOutline="true">
+    <!-- Fondo con los colores de la carátula (la carátula en miniatura, agrandada = difuminada) -->
+    <ImageView
+        android:id="@+id/widget_glow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.7"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/widget_shade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_shade"
+        android:visibility="gone" />
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:gravity="center"
     android:orientation="horizontal"
     android:padding="6dp">
     <ImageView
         android:id="@+id/widget_art"
+        android:background="@drawable/widget_art_bg"
+        android:clipToOutline="true"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
@@ -91,3 +114,4 @@
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
+</FrameLayout>

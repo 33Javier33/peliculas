@@ -133,16 +133,60 @@ class PlaybackService : Service() {
     private fun loadArtwork(url: String) {
         if (!url.startsWith("http")) return
         thread {
-            val bmp = runCatching {
-                OkDownloader.instance.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
-                    r.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            fun get(u: String): android.graphics.Bitmap? = runCatching {
+                OkDownloader.instance.client.newCall(okhttp3.Request.Builder().url(u).build()).execute().use { r ->
+                    if (!r.isSuccessful) null else r.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 }
             }.getOrNull()
+            // Miniatura de YouTube: primero la de alta resolución (sin franjas negras); si el video
+            // no la tiene, la de siempre
+            val yt = Regex("^(https://i\\d?\\.ytimg\\.com/vi(?:_webp)?/[A-Za-z0-9_-]{11}/)(?:hq|mq|sd)?default\\.(?:jpg|webp)").find(url)
+            val raw = (yt?.let { get(it.groupValues[1].replace("/vi_webp/", "/vi/") + "maxresdefault.jpg") } ?: get(url))
+            val bmp = raw?.let { runCatching { coverOf(it) }.getOrDefault(it) }
             if (url == artworkUrl && bmp != null) {
                 artwork = bmp
                 update()
             }
         }
+    }
+
+    /** Carátula para el bloqueo, la notificación y el widget: sin franjas negras, cuadrada y nítida */
+    private fun coverOf(src: android.graphics.Bitmap): android.graphics.Bitmap {
+        // Franjas negras arriba y abajo (miniaturas 4:3 de videos 16:9)
+        fun dark(y: Int): Boolean {
+            var sum = 0L
+            val step = maxOf(1, src.width / 40)
+            var n = 0
+            var x = 0
+            while (x < src.width) {
+                val c = src.getPixel(x, y)
+                sum += (c shr 16 and 0xFF) + (c shr 8 and 0xFF) + (c and 0xFF)
+                n++
+                x += step
+            }
+            return sum / (n * 3) < 18
+        }
+        var top = 0
+        var bottom = src.height - 1
+        // Solo en imágenes más anchas que altas (miniaturas de video) y si lo que queda es una
+        // imagen 16:9: una carátula de disco oscura no se recorta
+        if (src.width >= src.height * 1.2) {
+            while (top < src.height / 4 && dark(top)) top++
+            while (bottom > src.height * 3 / 4 && dark(bottom)) bottom--
+            val ratio = src.width.toFloat() / (bottom - top + 1)
+            if (ratio !in 1.6f..1.95f) {
+                top = 0
+                bottom = src.height - 1
+            }
+        }
+        val h = bottom - top + 1
+        // Cuadrada, desde el centro (lo importante de la imagen suele estar al medio)
+        val side = minOf(src.width, h)
+        val x0 = (src.width - side) / 2
+        val y0 = top + (h - side) / 2
+        val sq = android.graphics.Bitmap.createBitmap(src, x0, y0, side, side)
+        // Tope de tamaño: una imagen muy grande no cabe en la notificación
+        return if (side > 720) android.graphics.Bitmap.createScaledBitmap(sq, 720, 720, true) else sq
     }
 
     private fun action(icon: Int, label: String, act: String): NotificationCompat.Action {
