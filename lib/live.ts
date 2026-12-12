@@ -89,6 +89,33 @@ interface RawStation {
   geo_long?: number | null
 }
 
+/**
+ * Radios con señal sin candado (http://), que la app no puede tocar, pero cuyo servidor también la
+ * da segura. StreamingHD (muchas radios chilenas, p. ej. Frecuencia Rock 95.3 de Puerto Varas):
+ * su reproductor oficial usa https://audio.streaminghd.cl:PUERTO/stream/;stream.mp3
+ */
+function secureStream(url: string): string {
+  const shd = url.match(/^http:\/\/audio\.streaminghd\.cl:(\d+)(\/|$)/i)
+  if (shd) return `https://audio.streaminghd.cl:${shd[1]}/stream/;stream.mp3`
+  return url
+}
+
+/** Datos que faltan en Radio Browser para algunas emisoras (ciudad, logo) */
+const STATION_FIX: Record<string, Partial<RawStation>> = {
+  // Frecuencia Rock 95.3 (frecuenciarock.cl)
+  '568b4bac-ab1f-4620-8143-679aa6336f03': {
+    state: 'Puerto Varas',
+    favicon: 'https://frecuenciarock.cl/wp-content/uploads/2023/01/cropped-favicon-002-192x192.png',
+    geo_lat: -41.3195,
+    geo_long: -72.9854,
+  },
+}
+function fixStation(s: RawStation): RawStation {
+  const f = STATION_FIX[s.stationuuid]
+  if (!f) return s
+  return { ...s, ...Object.fromEntries(Object.entries(f).filter(([k]) => !s[k as keyof RawStation])) }
+}
+
 async function radioRequest(path: string): Promise<RadioStation[]> {
   let lastError: unknown
   // Sin pasar los ~9 s (el servidor corta antes y la app no alcanzaría a pedirla desde el teléfono)
@@ -104,7 +131,7 @@ async function radioRequest(path: string): Promise<RadioStation[]> {
       const raw = (await res.json()) as RawStation[]
       const seen = new Set<string>()
       return raw
-        .map((s) => ({ ...s, stream: (s.url_resolved || s.url || '').trim() }))
+        .map((s) => ({ ...fixStation(s), stream: secureStream((s.url_resolved || s.url || '').trim()) }))
         .filter((s) => s.stream.startsWith('https://') && !s.hls && s.lastcheckok !== 0)
         .filter((s) => {
           // Quitar duplicados (misma emisora con varios streams)
