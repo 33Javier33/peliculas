@@ -160,6 +160,16 @@ object AudioServer {
             return cors(r)
         }
         if (path == "/health") return cors(NanoHTTPD.newFixedLengthResponse("ok"))
+        // Radios en vivo (con lo último guardado): /r/<emisora>?b=segundos atrás
+        if (path.startsWith("/r/")) {
+            val u = RadioRelay.urlOf(path) ?: return cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.BAD_REQUEST, "text/plain", "no"))
+            val back = session.parameters["b"]?.firstOrNull()?.toIntOrNull() ?: 0
+            return try {
+                RadioRelay.serve(u, back).apply { addHeader("Access-Control-Allow-Origin", "*") }
+            } catch (e: Exception) {
+                cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "text/plain", e.message ?: "error"))
+            }
+        }
         // Descargas guardadas como música del teléfono (Música/PulsoMedia): /m/ID
         Regex("^/m/(\\d+)$").find(path)?.let { mm ->
             return try {

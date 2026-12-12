@@ -28,6 +28,11 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface fun npPause() { NativePlayer.pause() }
     @JavascriptInterface fun npSeek(ms: Double) { NativePlayer.seek(ms.toLong()) }
     @JavascriptInterface fun npVolume(v: Double) { NativePlayer.setVolume(v.toFloat()) }
+    // Radios en vivo por el teléfono (ver RadioRelay)
+    @JavascriptInterface fun npRadioPath(url: String): String = RadioRelay.pathFor(url)
+    @JavascriptInterface fun npRadio(): String = NativePlayer.radioInfo()
+    @JavascriptInterface fun npRadioSeek(back: Double) { NativePlayer.radioSeek(back.toInt()) }
+    @JavascriptInterface fun npRadioWarm(url: String) { runCatching { RadioRelay.warm(url) } }
     @JavascriptInterface fun npSpeed(r: Double) { NativePlayer.setSpeed(r.toFloat()) }
     @JavascriptInterface fun npUpcoming(json: String) { NativePlayer.setUpcoming(json) }
     @JavascriptInterface fun npState(): String = NativePlayer.state()

@@ -42,7 +42,8 @@ import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import { startTiming } from '@/lib/start-timing'
-import { nativePlayerOn, installNativeFacade } from '@/lib/native-player'
+import { nativePlayerOn, installNativeFacade, nativeRadioSrc, nativeRadioWarm } from '@/lib/native-player'
+import { useRadioNowPoller, useRadioNow, radioSongLabel } from '@/lib/radio-now'
 import { startTaste, rankForRadio, favoriteArtists } from '@/lib/taste'
 import { getSegments, usableSegments, skipTarget, getSkipOfftopic, type Segment } from '@/lib/skip-segments'
 import type { AudioCandidate } from '@/lib/audio-sources'
@@ -811,8 +812,16 @@ export default function MusicPlayerBar() {
     (wantAudio && (quickStartId !== currentId || audioSwitchId === currentId))
   const useAudioRef = useRef(useAudio)
   useAudioRef.current = useAudio
+  // Radio: en la app suena en el reproductor del teléfono (con lo último guardado); en la web, directo
+  const streamUrl = currentVideo?.streamUrl
+  const liveSrc = useMemo(() => (streamUrl ? nativeRadioSrc(streamUrl) ?? streamUrl : undefined), [streamUrl])
+  // Lo que suena en la emisora (título que manda la radio) y cuánto va atrás del vivo
+  useRadioNowPoller(currentVideo, isPlaying)
+  const radioNow = useRadioNow()
+  const radioLabel = isLive && radioNow.station === currentVideo?.id ? radioSongLabel(radioNow) : ''
+  const radioBehind = isLive && radioNow.shift && radioNow.station === currentVideo?.id ? radioNow.behind : 0
   const audioUrl = isLive
-    ? currentVideo?.streamUrl
+    ? liveSrc
     : isPending
       ? undefined
       : remoteFileUrl
@@ -1225,6 +1234,8 @@ export default function MusicPlayerBar() {
     warmedRef.current = true
     const st = useMusicStore.getState()
     const cur = st.queue[st.currentIndex]
+    // Radio en la barra: el teléfono deja lista la conexión (al dar play suena al instante)
+    if (cur?.streamUrl) return nativeRadioWarm(cur.streamUrl)
     if (!cur || cur.streamUrl || cur.pending || isLocalTrack(cur.id)) return
     // Disco de archive.org (radios y discos de Internet Archive): el teléfono deja listo su comienzo
     // (antes no se preparaba y al dar play se pedía desde cero a archive.org, que es lento), y
@@ -1323,7 +1334,7 @@ export default function MusicPlayerBar() {
     setReconnecting(false)
   }, [currentId])
   const reconnectLive = useCallback(() => {
-    const url = currentVideo?.streamUrl
+    const url = liveSrc
     if (!url) return
     clearTimeout(liveRetryTimer.current)
     setReconnecting(true)
@@ -1336,7 +1347,7 @@ export default function MusicPlayerBar() {
       el.load()
       el.play().catch(() => {})
     }, wait)
-  }, [currentVideo?.streamUrl])
+  }, [liveSrc])
 
   // Canción del teléfono que se corta a mitad (la conexión con YouTube se cayó un momento, algo
   // común en segundo plano): se vuelve a pedir desde el mismo segundo, varias veces, en vez de
@@ -2637,12 +2648,15 @@ export default function MusicPlayerBar() {
     if (!isNativeApp()) return
     const send = () => {
       const time = (window as unknown as { __cpnTime?: () => { t: number; d: number } }).__cpnTime?.()
+      // Radio con la canción que suena: esa canción (con su carátula) y la emisora (igual que el teléfono)
+      const rn = useRadioNow.getState()
+      const radioSong = isLive && currentVideo && rn.station === currentVideo.id && rn.song ? rn : null
       reportMediaState({
-        title: currentVideo ? currentVideo.title.replace(/^[^-–]+[-–]\s*/, '') || currentVideo.title : '',
-        artist: currentVideo?.channelTitle || '',
+        title: radioSong ? radioSong.song : isLive && currentVideo ? currentVideo.title : currentVideo ? currentVideo.title.replace(/^[^-–]+[-–]\s*/, '') || currentVideo.title : '',
+        artist: radioSong ? radioSong.artist || currentVideo?.title || '' : currentVideo?.channelTitle || '',
         // Álbum (la radio del auto lo muestra; sin él decía «Unavailable»)
-        album: (currentVideo as { album?: string } | null)?.album || undefined,
-        artwork: currentVideo?.thumbnail?.startsWith('http') ? currentVideo.thumbnail : undefined,
+        album: radioSong ? currentVideo?.title : (currentVideo as { album?: string } | null)?.album || undefined,
+        artwork: radioSong?.art || (currentVideo?.thumbnail?.startsWith('http') ? currentVideo.thumbnail : undefined),
         playing: isPlaying,
         visible: isVisible && !!currentVideo,
         // Radios en vivo: sin barra de avance
@@ -2672,7 +2686,7 @@ export default function MusicPlayerBar() {
       el?.removeEventListener?.('seeked', send)
       el?.removeEventListener?.('durationchange', send)
     }
-  }, [currentVideo, isPlaying, isVisible, isLive, isCurrentSaved, audioUrl])
+  }, [currentVideo, isPlaying, isVisible, isLive, isCurrentSaved, audioUrl, radioLabel, radioNow.art])
   useEffect(() => {
     if (!isNativeApp()) return
     // La app se abrió mientras sonaba el reproductor del teléfono (app dormida): la página sigue con
@@ -3701,6 +3715,8 @@ export default function MusicPlayerBar() {
                   <span className="text-amber-400">Señal interrumpida · reconectando…</span>
                 ) : audioMode && !useAudio ? (
                   <span className="text-amber-400/90">Sin audio de fondo · suena solo con la app abierta</span>
+                ) : radioLabel ? (
+                  <span className="text-slate-300">♪ {radioLabel}</span>
                 ) : (
                   currentVideo.channelTitle
                 )}
@@ -3768,9 +3784,15 @@ export default function MusicPlayerBar() {
               </div>
 
               {isLive ? (
+                radioBehind > 3 ? (
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 uppercase tracking-wider font-mono">
+                    −{formatTime(radioBehind)}
+                  </span>
+                ) : (
                 <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> En vivo
                 </span>
+                )
               ) : (
                 <div className="hidden sm:flex items-center gap-1 text-xs text-slate-600 font-mono">
                   <span>{formatTime(localPlayed * localDuration)}</span>
@@ -3785,9 +3807,13 @@ export default function MusicPlayerBar() {
           <div className="hidden sm:flex w-auto items-center justify-end gap-2 px-5 shrink-0">
             <span className="sm:hidden max-[359px]:hidden pl-1 text-[11px] text-slate-500 font-mono tabular-nums whitespace-nowrap">
               {isLive ? (
+                radioBehind > 3 ? (
+                  <span className="font-bold text-amber-400">−{formatTime(radioBehind)}</span>
+                ) : (
                 <span className="inline-flex items-center gap-1 font-sans font-bold text-emerald-400 uppercase tracking-wider">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> En vivo
                 </span>
+                )
               ) : (
                 <>{formatTime(localPlayed * localDuration)} / {formatTime(localDuration)}</>
               )}

@@ -9,12 +9,16 @@ import { Search, Loader2, AlertCircle, Heart, MapPin, LocateFixed, ChevronDown }
 import { useMusicStore } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import type { RadioStation } from '@/lib/live'
+import { playableRadios } from '@/lib/live'
+import { nativeRadioOn, nativeRadioWarm } from '@/lib/native-player'
 import { getRadiosByCountry, getRadiosByCity, getTopRadios, searchRadios, getNearbyRadios, getRadioCities } from '@/lib/live'
 
 /** Radio Browser consultado desde el propio teléfono (cuando el servidor no la alcanza) */
 function radiosFromPhone(cc: string, q: string, c: string): Promise<RadioStation[]> {
   const country = cc && cc !== 'WORLD' ? cc : ''
-  return q ? searchRadios(q, country || undefined) : c && country ? getRadiosByCity(c, country) : country ? getRadiosByCountry(country) : getTopRadios()
+  return (q ? searchRadios(q, country || undefined) : c && country ? getRadiosByCity(c, country) : country ? getRadiosByCountry(country) : getTopRadios()).then(
+    (list) => playableRadios(list, nativeRadioOn())
+  )
 }
 import type { MusicVideo } from '@/lib/youtube-music'
 import { LiveHeader, CountrySelect, countryName } from '@/components/LiveTabs'
@@ -102,7 +106,9 @@ export default function RadioClient() {
     setError(null)
     setNear(null)
     // Ya visto en esta sesión: al instante
-    const cacheKey = `radio:${cc}:${q.toLowerCase()}:${c}`
+    // (la app con radios en el teléfono también muestra las sin candado: otra lista)
+    const http = nativeRadioOn()
+    const cacheKey = `radio${http ? 'h' : ''}:${cc}:${q.toLowerCase()}:${c}`
     const cached = cc ? readSession<RadioStation[]>(cacheKey) : null
     if (cached) {
       setStations(cached)
@@ -116,6 +122,7 @@ export default function RadioClient() {
       if (cc) params.set('country', cc)
       if (q) params.set('q', q)
       else if (c) params.set('city', c)
+      if (http) params.set('http', '1')
       const res = await fetch(`/api/radio?${params.toString()}`)
       const data = (await res.json().catch(() => ({}))) as { stations?: RadioStation[]; country?: string; error?: string }
       // El país detectado llega incluso si falla la lista, para poder elegir otro
@@ -129,7 +136,7 @@ export default function RadioClient() {
         })
       }
       setStations(list)
-      writeSession(`radio:${cc || data.country || ''}:${q.toLowerCase()}:${c}`, list)
+      writeSession(`radio${http ? 'h' : ''}:${cc || data.country || ''}:${q.toLowerCase()}:${c}`, list)
     } catch (err) {
       setError((err as Error).message)
       setStations([])
@@ -186,6 +193,7 @@ export default function RadioClient() {
     })
     try {
       const params = new URLSearchParams({ near: '1' })
+      if (nativeRadioOn()) params.set('http', '1')
       if (coords) {
         params.set('lat', coords.latitude.toFixed(4))
         params.set('lon', coords.longitude.toFixed(4))
@@ -463,7 +471,8 @@ function StationTile({
         isCurrent ? 'bg-violet-500/15 border-violet-500/40' : 'bg-surface-2/70 hover:bg-surface-2 border-white/5'
       }`}
     >
-      <button onClick={onPlay} className="w-full text-left p-2.5">
+      {/* Al tocarla el teléfono ya empieza a conectarse (suena antes) */}
+      <button onClick={onPlay} onPointerDown={() => nativeRadioWarm(track.streamUrl)} className="w-full text-left p-2.5">
         <div className="flex items-center gap-2 pr-7">
           <StationLogo src={logoOf(track)} name={track.title} size="sm" />
           {isCurrent && isPlaying && (

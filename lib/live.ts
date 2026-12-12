@@ -18,6 +18,13 @@ export interface RadioStation {
   distanceKm?: number
   lat?: number
   lon?: number
+  /** Señal sin candado (http://): solo suena en la app de Android (reproductor del teléfono) */
+  insecure?: boolean
+}
+
+/** Las que se pueden tocar: en la web solo las con candado; en la app, todas */
+export function playableRadios<T extends { insecure?: boolean }>(list: T[], allowHttp: boolean): T[] {
+  return allowHttp ? list : list.filter((s) => !s.insecure)
 }
 
 export interface TvChannel {
@@ -129,18 +136,18 @@ async function radioRequest(path: string): Promise<RadioStation[]> {
       }, 4000)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const raw = (await res.json()) as RawStation[]
-      const seen = new Set<string>()
-      return raw
+      // Quitar duplicados (misma emisora con varios streams): se queda la con candado
+      const byName = new Map<string, RawStation & { stream: string }>()
+      for (const s of raw
         .map((s) => ({ ...fixStation(s), stream: secureStream((s.url_resolved || s.url || '').trim()) }))
-        .filter((s) => s.stream.startsWith('https://') && !s.hls && s.lastcheckok !== 0)
-        .filter((s) => {
-          // Quitar duplicados (misma emisora con varios streams)
-          const key = s.name.trim().toLowerCase()
-          if (seen.has(key)) return false
-          seen.add(key)
-          return true
-        })
+        .filter((s) => /^https?:\/\//.test(s.stream) && !s.hls && s.lastcheckok !== 0)) {
+        const key = s.name.trim().toLowerCase()
+        const had = byName.get(key)
+        if (!had || (!had.stream.startsWith('https://') && s.stream.startsWith('https://'))) byName.set(key, s)
+      }
+      return Array.from(byName.values())
         .map((s) => ({
+          insecure: !s.stream.startsWith('https://'),
           id: s.stationuuid,
           name: s.name.trim(),
           url: s.stream,

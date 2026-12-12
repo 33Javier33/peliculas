@@ -247,6 +247,8 @@ object NativePlayer {
             val dur = s.optDouble("duration", 0.0)
             if (dur > 0 && pos >= dur - 2) pos = 0.0
             fromMs = (pos * 1000).toLong()
+            // Radio en vivo: desde el vivo (no tiene segundos)
+            if (src.contains("/r/")) fromMs = 0L
         }
         app = c.applicationContext
         inUse = true
@@ -530,6 +532,7 @@ object NativePlayer {
             val p = exo ?: return
             snap()
             if (p.isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
+            checkRadio(p)
             main.postDelayed(this, if (p.isPlaying) 250L else 1000L)
         }
     }
@@ -548,7 +551,116 @@ object NativePlayer {
             .put("pauseGen", pauseGen).put("pauseReason", pauseReason).put("playGen", playGen)
             .put("errGen", errGen).put("err", err).put("endGen", endGen)
             .put("gain", gainDb.toDouble())
+            .apply { if (isRadio()) put("radio", radioJson()) }
             .toString()
+    }
+
+    // ===== Radios en vivo (ver RadioRelay) =====
+
+    @Volatile private var radioTitle = ""
+    @Volatile private var radioArtist = ""
+    @Volatile private var radioSong = ""
+    @Volatile private var radioArt = ""
+    @Volatile private var radioBehind = 0.0
+    @Volatile private var radioMax = 0.0
+    private var radioCheckAt = 0L
+    private val artCache = HashMap<String, String>()
+
+    private fun isRadio(): Boolean = sSrc.contains("/r/")
+    private fun radioUrl(): String? {
+        if (!isRadio()) return null
+        val path = runCatching { android.net.Uri.parse(sSrc).path }.getOrNull() ?: return null
+        return RadioRelay.urlOf(path)
+    }
+
+    private fun radioJson(): JSONObject = JSONObject()
+        .put("raw", radioTitle).put("artist", radioArtist).put("song", radioSong).put("art", radioArt)
+        .put("behind", radioBehind).put("maxBack", radioMax)
+
+    fun radioInfo(): String = if (isRadio()) radioJson().toString() else "{}"
+
+    /** Retroceder: [back] segundos atrás del vivo (0 = volver al vivo) */
+    fun radioSeek(back: Int) = main.post {
+        val p = exo ?: return@post
+        val u = radioUrl() ?: return@post
+        if (AudioServer.port <= 0) return@post
+        val b = back.coerceAtLeast(0)
+        val src = "http://127.0.0.1:${AudioServer.port}${RadioRelay.pathFor(u)}" + (if (b > 0) "?b=$b" else "")
+        p.setMediaItem(item(src, sId), 0L)
+        p.prepare()
+        if (!p.playWhenReady) {
+            playGen++
+            p.playWhenReady = true
+        }
+        radioBehind = b.toDouble()
+        radioCheckAt = 0L
+        snap()
+    }
+
+    /** Lo que suena en la emisora: título (con su carátula) y cuánto va atrás del vivo */
+    private fun checkRadio(p: ExoPlayer) {
+        val u = radioUrl()
+        if (u == null) {
+            if (radioTitle.isNotEmpty() || radioSong.isNotEmpty()) {
+                radioTitle = ""; radioArtist = ""; radioSong = ""; radioArt = ""
+            }
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - radioCheckAt < 1000) return
+        radioCheckAt = now
+        val info = RadioRelay.info(u, p.bufferedPosition - p.currentPosition) ?: return
+        radioBehind = info.optDouble("behind", 0.0)
+        radioMax = info.optDouble("maxBack", 0.0)
+        val t = info.optString("title")
+        if (t == radioTitle) return
+        radioTitle = t
+        val station = cur?.optString("title").orEmpty()
+        val clean = t.trim()
+        val junk = clean.length < 2 || clean.equals(station, true) || Regex("https?://|www\\.|^unknown|^-+$", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        if (junk) {
+            radioArtist = ""; radioSong = ""; radioArt = ""
+        } else {
+            val k = clean.indexOf(" - ")
+            radioArtist = if (k > 0) clean.substring(0, k).trim() else ""
+            radioSong = if (k > 0) clean.substring(k + 3).trim().ifEmpty { clean } else clean
+            radioArt = artCache[clean].orEmpty()
+            if (radioArt.isEmpty() && radioArtist.isNotEmpty()) lookupArt(clean, radioArtist, radioSong)
+        }
+        report()
+    }
+
+    /** Carátula del disco de la canción de la radio (iTunes, como el reproductor oficial de muchas emisoras) */
+    private fun lookupArt(key: String, artist: String, song: String) {
+        Thread {
+            val art = runCatching {
+                val q = java.net.URLEncoder.encode("$artist $song", "UTF-8")
+                val req = okhttp3.Request.Builder().url("https://itunes.apple.com/search?term=$q&entity=song&limit=5").build()
+                OkDownloader.instance.client.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) return@use ""
+                    val arr = JSONObject(r.body?.string().orEmpty()).optJSONArray("results") ?: return@use ""
+                    val want = artist.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 }
+                    var found = ""
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val a = o.optString("artistName").lowercase()
+                        if (want.isEmpty() || want.any { a.contains(it) }) {
+                            found = o.optString("artworkUrl100").replace("100x100bb", "600x600bb")
+                            break
+                        }
+                    }
+                    found
+                }
+            }.getOrDefault("")
+            main.post {
+                artCache[key] = art
+                if (artCache.size > 200) artCache.clear()
+                if (radioTitle.trim() == key && art.isNotEmpty()) {
+                    radioArt = art
+                    report()
+                }
+            }
+        }.start()
     }
 
     // ===== Volumen =====
@@ -572,6 +684,11 @@ object NativePlayer {
 
     private fun applyGain(ramp: Boolean) {
         val c = app ?: return
+        // Radio en vivo: no se mide (no termina nunca)
+        if (isRadio()) {
+            setGain(0f, false)
+            return
+        }
         val id = keyOf(sId.ifEmpty { cur?.optString("id").orEmpty() })
         if (!normalize || id.isEmpty()) {
             setGain(0f, ramp)
@@ -624,10 +741,12 @@ object NativePlayer {
             action = PlaybackService.ACTION_STATE
             putExtra("native", true)
             putExtra("player", true)
-            putExtra("title", t.optString("title"))
-            putExtra("artist", t.optString("artist"))
-            putExtra("album", t.optString("album"))
-            putExtra("artwork", t.optString("artwork"))
+            // Radio: la canción que suena en la emisora (si la manda), con su carátula
+            val song = if (isRadio()) radioSong else ""
+            putExtra("title", song.ifEmpty { t.optString("title") })
+            putExtra("artist", if (song.isNotEmpty()) radioArtist.ifEmpty { t.optString("title") } else t.optString("artist"))
+            putExtra("album", if (song.isNotEmpty()) t.optString("title") else t.optString("album"))
+            putExtra("artwork", if (song.isNotEmpty()) radioArt.ifEmpty { t.optString("artwork") } else t.optString("artwork"))
             putExtra("playing", sPlayWhen)
             putExtra("visible", true)
             putExtra("liked", t.optBoolean("liked"))

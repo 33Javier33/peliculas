@@ -57,7 +57,11 @@ import {
   MessageSquareText,
   ListPlus,
   Quote,
+  Search,
+  RotateCcw,
+  RotateCw,
 } from 'lucide-react'
+import { useRadioNow, radioShift, radioGoLive, saveRadioSong } from '@/lib/radio-now'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 
@@ -268,13 +272,20 @@ export default function NowPlayingSheet({
     }
   }, [open])
 
+  // Radio: la canción que suena en la emisora (si la manda) y lo guardado para retroceder
+  const radioNowAll = useRadioNow()
+  const [radioMsg, setRadioMsg] = useState('')
+  const [radioSaving, setRadioSaving] = useState(false)
+
   if (!video) return null
 
   const isLive = !!video.streamUrl
+  const rn = isLive && radioNowAll.station === video.id ? radioNowAll : null
+  const radioSong = rn?.song ? rn : null
   const isSaved = isLive ? favoriteRadios.some((t) => t.id === video.id) : trackLiked
-  const artist = isLive ? video.channelTitle : parseTrackMeta(video).artist || video.channelTitle
-  // "Artista - Canción" → título solo con la canción (las radios conservan su nombre)
-  const songTitle = isLive ? video.title : splitTitle(video.title).song || video.title
+  const artist = isLive ? (radioSong ? [radioSong.artist, video.title].filter(Boolean).join(' · ') : video.channelTitle) : parseTrackMeta(video).artist || video.channelTitle
+  // "Artista - Canción" → título solo con la canción (las radios conservan su nombre, o muestran la canción que suena)
+  const songTitle = isLive ? radioSong?.song || video.title : splitTitle(video.title).song || video.title
   const value = dragValue ?? played
   const elapsed = value * duration
   const isLast = currentIndex >= queue.length - 1
@@ -481,7 +492,17 @@ export default function NowPlayingSheet({
                   )}
                 </div>
               )}
-              {isLive ? (
+              {isLive && radioSong?.art ? (
+                <>
+                  {/* Carátula del disco que suena, con el logo de la emisora en una esquina */}
+                  <Image src={radioSong.art} alt={radioSong.song} fill sizes="(max-width: 448px) 90vw, 400px" className="object-cover" unoptimized />
+                  {video.thumbnail && (
+                    <span className="absolute bottom-3 right-3 w-12 h-12 rounded-xl overflow-hidden bg-surface-2 ring-1 ring-white/20 shadow-lg">
+                      <Image src={video.thumbnail} alt="" fill sizes="48px" className="object-contain p-1" unoptimized />
+                    </span>
+                  )}
+                </>
+              ) : isLive ? (
                 <LiveArtwork src={video.thumbnail} alt={video.title} sizes="(max-width: 448px) 90vw, 400px" imageClassName="object-contain p-10" />
               ) : (
                 video.thumbnail && (
@@ -525,9 +546,36 @@ export default function NowPlayingSheet({
           {/* Fila de botones como en YouTube Music (se desliza hacia el lado) */}
           <div onPointerDown={() => L && pokeCtl()} className={`flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${L ? `relative z-10 order-5 mt-2 -mx-6 px-6 ${fade}` : 'mt-3 -mx-5 px-5'}`}>
             {isLive ? (
-              <button onClick={() => toggleFavoriteRadio(video)} className={chip} aria-pressed={isSaved}>
-                <Heart className={`w-5 h-5 ${isSaved ? 'fill-violet-300 text-violet-300' : ''}`} /> {isSaved ? 'Favorita' : 'Agregar a favoritas'}
-              </button>
+              <>
+                {radioSong && (
+                  <>
+                    <button
+                      onClick={async () => {
+                        if (radioSaving) return
+                        setRadioSaving(true)
+                        const v = await saveRadioSong(radioSong)
+                        setRadioSaving(false)
+                        setRadioMsg(v ? `Guardada en Me gusta: ${v.title}` : 'No se encontró la canción')
+                        setTimeout(() => setRadioMsg(''), 3500)
+                      }}
+                      className={chip}
+                      aria-label={`Guardar en Me gusta: ${songTitle}`}
+                    >
+                      {radioSaving ? <Loader2 className="w-5 h-5 animate-spin" /> : <ThumbsUp className="w-5 h-5" />} Guardar canción
+                    </button>
+                    <button
+                      onClick={() => onNavigate(`/music?q=${encodeURIComponent(`${radioSong.artist} ${radioSong.song}`.trim())}`)}
+                      className={chip}
+                      aria-label={`Buscar en la app: ${songTitle}`}
+                    >
+                      <Search className="w-5 h-5" /> Buscar canción
+                    </button>
+                  </>
+                )}
+                <button onClick={() => toggleFavoriteRadio(video)} className={chip} aria-pressed={isSaved}>
+                  <Heart className={`w-5 h-5 ${isSaved ? 'fill-violet-300 text-violet-300' : ''}`} /> {isSaved ? 'Radio favorita' : 'Radio a favoritas'}
+                </button>
+              </>
             ) : (
               <>
                 <div className="shrink-0 h-10 inline-flex items-center rounded-full bg-white/10 text-white text-sm font-semibold">
@@ -606,11 +654,49 @@ export default function NowPlayingSheet({
 
           {/* Progreso (las radios en vivo no tienen duración) */}
           {isLive ? (
-            <div className={`mt-3 h-[52px] flex flex-col justify-center ${L ? `relative z-10 order-4 ${fade}` : ''}`}>
-              <div className="h-1 rounded-full bg-gradient-to-r from-emerald-500 via-violet-500 to-purple-500" />
-              <p className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-[0.08em] font-display mt-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Transmisión en vivo
-              </p>
+            <div className={`mt-3 min-h-[52px] flex flex-col justify-center ${L ? `relative z-10 order-4 ${fade}` : ''}`}>
+              {rn?.shift && rn.maxBack > 5 ? (
+                <>
+                  {/* Lo guardado de la radio: la parte que ya pasó y dónde va (a la derecha, el vivo) */}
+                  <div className="relative h-1 rounded-full bg-white/12">
+                    <div
+                      className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-emerald-500 via-violet-500 to-purple-500"
+                      style={{ width: `${Math.max(2, 100 - (Math.min(rn.behind, rn.maxBack) / rn.maxBack) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button onClick={() => radioShift(30)} className="h-9 px-3 rounded-full bg-white/10 text-white text-xs font-bold inline-flex items-center gap-1.5 active:bg-white/20" aria-label="Retroceder 30 segundos">
+                      <RotateCcw className="w-4 h-4" /> 30 s
+                    </button>
+                    <button
+                      onClick={() => radioShift(-30)}
+                      disabled={rn.behind < 4}
+                      className="h-9 px-3 rounded-full bg-white/10 text-white text-xs font-bold inline-flex items-center gap-1.5 active:bg-white/20 disabled:opacity-30"
+                      aria-label="Adelantar 30 segundos"
+                    >
+                      30 s <RotateCw className="w-4 h-4" />
+                    </button>
+                    <span className="flex-1" />
+                    {rn.behind > 3 ? (
+                      <button onClick={radioGoLive} className="h-9 px-3 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-bold uppercase tracking-[0.06em] inline-flex items-center gap-1.5 active:bg-emerald-500/25">
+                        <span className="font-mono normal-case text-amber-300">−{formatTime(rn.behind)}</span> · Ir al vivo
+                      </button>
+                    ) : (
+                      <span className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-[0.08em] font-display">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> En vivo
+                      </span>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="h-1 rounded-full bg-gradient-to-r from-emerald-500 via-violet-500 to-purple-500" />
+                  <p className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-[0.08em] font-display mt-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Transmisión en vivo
+                  </p>
+                </>
+              )}
+              {radioMsg && <p className="mt-2 text-xs text-violet-200 truncate">{radioMsg}</p>}
             </div>
           ) : (
           <div onPointerDown={() => L && pokeCtl()} className={L ? `relative z-10 order-4 ${fade}` : 'mt-4'}>

@@ -23,6 +23,10 @@ type NP = {
   npSpeed(r: number): void
   npUpcoming(json: string): void
   npState(): string
+  npRadioPath?(url: string): string
+  npRadio?(): string
+  npRadioSeek?(back: number): void
+  npRadioWarm?(url: string): void
 }
 
 type State = {
@@ -105,9 +109,58 @@ const isPhoneSrc = (src: string) => {
 }
 const noQuery = (s: string) => s.replace(/\?.*$/, '')
 
+// ===== Radios en vivo por el teléfono (APK con RadioRelay) =====
+// Todas las emisoras suenan en el reproductor del teléfono: arrancan al instante, siguen con la
+// pantalla apagada, guardan los últimos minutos (pausar y seguir, retroceder) y se reconectan solas
+
+/** Dirección del teléfono de una emisora (null: suena en la página como antes) */
+export function nativeRadioSrc(url: string | undefined): string | null {
+  if (!url || !nativePlayerOn()) return null
+  try {
+    const path = np()?.npRadioPath?.(url)
+    if (typeof path !== 'string' || !path.startsWith('/r/')) return null
+    const b = base()
+    return b ? b + path : null
+  } catch {
+    return null
+  }
+}
+
+/** ¿Las radios suenan en el teléfono? (ahí también las que no tienen candado, http://) */
+export const nativeRadioOn = () => !!nativeRadioSrc('https://example.com/stream')
+
+export type NativeRadioInfo = { raw: string; artist: string; song: string; art: string; behind: number; maxBack: number }
+
+/** Lo que suena en la emisora según el teléfono (título que manda la emisora y cuánto va atrás del vivo) */
+export function nativeRadioInfo(): NativeRadioInfo | null {
+  try {
+    const raw = np()?.npRadio?.()
+    if (typeof raw !== 'string' || raw.length < 3) return null
+    const o = JSON.parse(raw) as Partial<NativeRadioInfo>
+    return { raw: o.raw ?? '', artist: o.artist ?? '', song: o.song ?? '', art: o.art ?? '', behind: Number(o.behind) || 0, maxBack: Number(o.maxBack) || 0 }
+  } catch {
+    return null
+  }
+}
+
+/** Retroceder la radio (segundos atrás del vivo; 0 = volver al vivo) */
+export function nativeRadioSeek(back: number) {
+  try {
+    np()?.npRadioSeek?.(Math.max(0, Math.round(back)))
+  } catch {}
+}
+
+/** Deja lista la conexión con una emisora (suena al instante al tocarla) */
+export function nativeRadioWarm(url: string | undefined) {
+  if (!url || !nativeRadioOn()) return
+  try {
+    np()?.npRadioWarm?.(url)
+  } catch {}
+}
+
 /** Dirección del teléfono para una canción de la cola (null si no tiene) */
 function srcFor(t: { id: string; audioUrl?: string; streamUrl?: string; description?: string }): string | null {
-  if (t.streamUrl) return null
+  if (t.streamUrl) return nativeRadioSrc(t.streamUrl)
   const b = base()
   if (!b) return null
   if (t.audioUrl) {
@@ -136,6 +189,9 @@ function findTrack(queue: MusicVideo[], id: string, from: number): number {
 
 function metaOf(t: MusicVideo | undefined) {
   if (!t) return null
+  // Radio: el nombre de la emisora tal cual
+  if (t.streamUrl)
+    return { id: t.id, yt: '', title: t.title, artist: t.channelTitle || '', album: '', artwork: t.thumbnail?.startsWith('http') ? t.thumbnail : '', liked: false }
   // (Igual que lo que la página manda a la notificación)
   return {
     id: t.id,
