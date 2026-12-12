@@ -61,6 +61,7 @@ class NativeBridge(private val context: Context) {
             putExtra("visible", o.optBoolean("visible", true))
             putExtra("liked", o.optBoolean("liked"))
             putExtra("id", o.optString("id"))
+            putExtra("yt", o.optString("yt"))
             if (o.has("position")) putExtra("position", o.optDouble("position", -1.0))
             if (o.has("duration")) putExtra("duration", o.optDouble("duration", 0.0))
             o.optJSONArray("upcoming")?.let { putExtra("upcoming", it.toString()) }

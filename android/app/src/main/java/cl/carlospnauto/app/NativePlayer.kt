@@ -78,14 +78,30 @@ object NativePlayer {
 
     // ===== Uso desde la página =====
 
+    private const val PREFS = "cpn-native-player"
+
+    /**
+     * ¿La página usa este reproductor? (se recuerda aunque la app esté cerrada: así el play del
+     * widget, la notificación o los audífonos arranca ESTE, nunca el reproductor antiguo; tener
+     * los dos a la vez dejaba «siguiente» y «anterior» sin efecto en lo que sonaba)
+     */
+    fun enabled(c: Context): Boolean =
+        runCatching { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", false) }.getOrDefault(false)
+
+    private fun setEnabled(c: Context, on: Boolean) {
+        runCatching { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply() }
+    }
+
     fun attach(c: Context) {
         app = c.applicationContext
         inUse = true
+        setEnabled(c, true)
         main.post { ensure() }
     }
 
     fun detach() {
         inUse = false
+        app?.let { setEnabled(it, false) }
         main.post {
             release()
             cur = null
@@ -168,6 +184,67 @@ object NativePlayer {
     }
 
     private var pendingMeta: JSONObject? = null
+
+    private val ytIdRe = Regex("^[A-Za-z0-9_-]{11}$")
+
+    /** Dirección en el teléfono de una canción guardada (la suya, o la de su video de YouTube) */
+    private fun srcOf(t: JSONObject): String? {
+        t.optString("src").takeIf { it.startsWith("http://127.0.0.1:") }?.let { return it }
+        val yt = t.optString("yt").takeIf { ytIdRe.matches(it) } ?: t.optString("id").removePrefix("yta-").takeIf { ytIdRe.matches(it) } ?: return null
+        if (AudioServer.port <= 0) return null
+        return "http://127.0.0.1:${AudioServer.port}/yt/$yt"
+    }
+
+    /**
+     * Play (o siguiente, con [skip]) desde el widget, la notificación o los audífonos con la página
+     * dormida o la app cerrada y nada cargado aquí: lo que sonaba, desde su segundo, con la lista
+     * que seguía. Al abrir la app, la página adopta esto tal cual (sin traspaso ni corte)
+     */
+    fun startSaved(c: Context, skip: Boolean = false): Boolean {
+        if (!enabled(c)) return false
+        val s = NativeResume.savedState(c) ?: return false
+        val up = s.optJSONArray("upcoming") ?: JSONArray()
+        val list = ArrayList<JSONObject>()
+        for (i in 0 until up.length()) up.optJSONObject(i)?.let { o -> srcOf(o)?.let { list.add(JSONObject(o.toString()).put("src", it)) } }
+        val track: JSONObject
+        var fromMs = 0L
+        if (skip) {
+            track = list.firstOrNull() ?: return false
+            list.removeAt(0)
+        } else {
+            track = JSONObject(s.toString()).apply { remove("upcoming") }
+            val src = srcOf(track) ?: return false
+            track.put("src", src)
+            var pos = s.optDouble("position", 0.0)
+            if (s.optBoolean("playing")) {
+                val gone = (System.currentTimeMillis() - s.optLong("at")) / 1000.0
+                if (gone in 0.0..600.0) pos += gone
+            }
+            val dur = s.optDouble("duration", 0.0)
+            if (dur > 0 && pos >= dur - 2) pos = 0.0
+            fromMs = (pos * 1000).toLong()
+        }
+        app = c.applicationContext
+        inUse = true
+        main.post {
+            val p = ensure()
+            if (skip) {
+                history.add(JSONObject(s.toString()).apply { remove("upcoming") })
+                if (history.size > 50) history.removeAt(0)
+            }
+            upcoming = list
+            cur = track
+            p.setMediaItem(item(track.optString("src"), track.optString("id")), fromMs)
+            p.prepare()
+            playGen++
+            NativeEq.playStarting(app)
+            p.playWhenReady = true
+            itemGen++
+            itemReason = "phone"
+            onNewItem()
+        }
+        return true
+    }
 
     fun play(reason: String = "page") = main.post {
         if (!inUse) return@post
@@ -497,6 +574,8 @@ object NativePlayer {
             putExtra("visible", true)
             putExtra("liked", t.optBoolean("liked"))
             putExtra("id", t.optString("id").ifEmpty { sId })
+            putExtra("src", sSrc)
+            putExtra("yt", t.optString("yt"))
             putExtra("position", sPos / 1000.0)
             putExtra("duration", if (sDur > 0) sDur / 1000.0 else t.optDouble("duration", 0.0))
             // Para retomar con la app cerrada: lo que sigue

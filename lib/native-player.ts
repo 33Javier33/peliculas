@@ -112,10 +112,26 @@ function srcFor(t: { id: string; audioUrl?: string; streamUrl?: string; descript
   if (!b) return null
   if (t.audioUrl) {
     if (/^https:\/\/([a-z0-9-]+\.)*archive\.org\//.test(t.audioUrl)) return `${b}/f?u=${encodeURIComponent(t.audioUrl)}`
+    // Convertida de YouTube: la página la toca desde el teléfono (igual que aquí)
+    const conv = t.audioUrl.match(/^\/api\/stream\?id=([A-Za-z0-9_-]{11})/)?.[1]
+    if (conv) return `${b}/yt/${conv}`
     return t.audioUrl.startsWith(b) ? t.audioUrl : null
   }
   const yt = ytIdOf(t)
   return yt ? `${b}/yt/${yt}` : null
+}
+
+/**
+ * La canción de la lista que el teléfono dice que suena (por su id, o por su video de YouTube: las
+ * de álbumes lo guardan aparte). Si está la actual, esa; si no, la primera después de la actual
+ */
+function findTrack(queue: MusicVideo[], id: string, from: number): number {
+  if (!id) return -1
+  const bare = id.replace(/^yta-/, '')
+  const is = (t: MusicVideo | undefined) => !!t && (t.id === id || t.id.replace(/^yta-/, '') === bare || ytIdOf(t) === bare)
+  if (is(queue[from])) return from
+  for (let i = from + 1; i < queue.length; i++) if (is(queue[i])) return i
+  return queue.findIndex(is)
 }
 
 function metaOf(t: MusicVideo | undefined) {
@@ -123,6 +139,8 @@ function metaOf(t: MusicVideo | undefined) {
   // (Igual que lo que la página manda a la notificación)
   return {
     id: t.id,
+    // (su video de YouTube: el teléfono la puede volver a tocar con la app cerrada)
+    yt: ytIdOf(t) ?? '',
     title: t.title.replace(/^[^-–]+[-–]\s*/, '') || t.title,
     artist: t.channelTitle || parseTrackMeta(t).artist,
     album: (t as { album?: string }).album || '',
@@ -466,7 +484,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     lastPause = s0.pauseGen
     lastPlay = s0.playGen
     const store = useMusicStore.getState()
-    const k = store.queue.findIndex((t) => t.id === s0.id)
+    const k = findTrack(store.queue, s0.id, store.currentIndex)
     if (k >= 0 && k !== store.currentIndex) store.playIndex(k)
     if (!useMusicStore.getState().isPlaying) useMusicStore.getState().setIsPlaying(true)
   }
@@ -490,8 +508,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       lastItem = s.itemGen
       if (s.itemReason !== 'page' && s.id) {
         const cur = store.queue[store.currentIndex]
-        const k = store.queue.findIndex((t) => t.id === s.id)
-        if (cur && cur.id !== s.id && k >= 0) {
+        const k = findTrack(store.queue, s.id, store.currentIndex)
+        if (cur && k >= 0 && k !== store.currentIndex) {
           fsrc = s.src
           readyFired = false
           if (s.itemReason === 'auto' && k === store.currentIndex + 1) {

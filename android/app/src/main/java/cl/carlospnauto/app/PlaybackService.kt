@@ -122,6 +122,7 @@ class PlaybackService : Service() {
                 if ((!fromPhone || fromPlayer) && trackId.isNotEmpty()) NativeResume.save(this, org.json.JSONObject()
                     .put("id", trackId).put("title", title).put("artist", artist).put("album", album)
                     .put("artwork", intent.getStringExtra("artwork").orEmpty()).put("liked", liked)
+                    .put("yt", intent.getStringExtra("yt").orEmpty()).put("src", intent.getStringExtra("src").orEmpty())
                     .put("playing", playing).put("position", if (pos >= 0) pos else 0.0).put("duration", if (dur > 0 && dur.isFinite()) dur else 0.0)
                     .put("upcoming", runCatching { org.json.JSONArray(intent.getStringExtra("upcoming") ?: "[]") }.getOrDefault(org.json.JSONArray())))
                 val art = intent.getStringExtra("artwork") ?: ""
@@ -309,6 +310,12 @@ class PlaybackService : Service() {
         if (NativePlayer.hasItem()) return MainActivity.actionOr("next", 800) { NativePlayer.next() }
         if (NativeResume.active && NativeResume.next()) return
         if (NativeResume.active) NativeResume.stop()
+        // Reproductor del teléfono nuevo sin nada cargado (app cerrada o recién abierta): la siguiente
+        // la toca él desde la lista guardada (si la página está despierta, lo hace ella)
+        if (NativePlayer.enabled(applicationContext) && !MainActivity.isShown()) {
+            val c = applicationContext
+            return MainActivity.actionOr("next", 800) { if (!NativePlayer.startSaved(c, skip = true)) MainActivity.sendAction("next") }
+        }
         // App escondida: si la página está dormida (no responde al instante), la siguiente la toca
         // el teléfono desde la lista guardada (antes la orden quedaba en espera y no pasaba nada)
         if (!MainActivity.isShown()) {

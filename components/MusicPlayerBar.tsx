@@ -121,7 +121,7 @@ function formatTime(seconds: number): string {
 /** Las próximas canciones de la lista (el teléfono las toca solo si la página está dormida) */
 function upcomingForPhone() {
   const st = useMusicStore.getState()
-  const out: { id: string; title: string; artist: string; artwork?: string; duration?: number }[] = []
+  const out: { id: string; yt?: string; title: string; artist: string; artwork?: string; duration?: number }[] = []
   for (let i = st.currentIndex + 1; i < st.queue.length && out.length < 15; i++) {
     const v = st.queue[i]
     // (el video de YouTube de la canción, también si lo guarda aparte, como las de álbumes: antes
@@ -129,7 +129,9 @@ function upcomingForPhone() {
     const id = v.streamUrl ? null : ytIdOf(v)
     if (!id) continue
     out.push({
+      // (las APK anteriores solo entienden el id de YouTube)
       id: /^(yta-)?[A-Za-z0-9_-]{11}$/.test(v.id) ? v.id : id,
+      yt: id,
       title: v.title.replace(/^[^-–]+[-–]\s*/, '') || v.title,
       artist: v.channelTitle || '',
       artwork: v.thumbnail?.startsWith('http') ? v.thumbnail : undefined,
@@ -2650,6 +2652,7 @@ export default function MusicPlayerBar() {
         // Sin cuenta (modo limitado): el teléfono no puede seguir solo (widget, audífonos o
         // notificación con la app cerrada)
         id: isLimited() ? '' : currentVideo?.id ?? '',
+        yt: isLimited() || !currentVideo ? '' : ytIdOf(currentVideo) ?? '',
         upcoming: isLimited() ? [] : upcomingForPhone(),
       })
     }
@@ -2677,6 +2680,16 @@ export default function MusicPlayerBar() {
     // después de la actual (antes se quedaba en la anterior, la que ya había terminado, y la
     // ponía en el segundo de la otra)
     const resumeFromPhone = (t: { id: string; ms: number; playing: boolean; title?: string; artist?: string; artwork?: string; silent?: boolean }) => {
+      // Con el reproductor del teléfono nuevo, el antiguo no puede seguir sonando por su lado (los
+      // botones movían el nuevo, mudo, y lo que sonaba no cambiaba): se apaga ya y la canción sigue
+      // en el nuevo desde su segundo
+      if (nativePlayerOn()) {
+        let ms = -1
+        try {
+          ms = Number((getNative() as unknown as { takeOver?: () => number } | null)?.takeOver?.() ?? -1)
+        } catch {}
+        t = { ...t, silent: false, ms: ms > 0 ? ms : t.ms }
+      }
       const st = useMusicStore.getState()
       const bare = t.id.replace(/^yta-/, '')
       posGenRef.current++

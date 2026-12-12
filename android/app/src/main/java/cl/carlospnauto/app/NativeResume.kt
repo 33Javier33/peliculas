@@ -51,6 +51,12 @@ object NativeResume {
         }
     }
 
+    /** Lo último que sonaba (para el reproductor del teléfono nuevo) */
+    fun savedState(c: Context): JSONObject? = saved(c)
+
+    /** Video de YouTube de una canción guardada (las de álbumes lo traen aparte en «yt») */
+    private fun ytOf(t: JSONObject): String = t.optString("yt").takeIf { ytId.matches(it) } ?: cleanId(t.optString("id"))
+
     private fun saved(c: Context): JSONObject? =
         runCatching { JSONObject(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("state", null) ?: return null) }.getOrNull()
 
@@ -59,9 +65,12 @@ object NativeResume {
         if (active) return true
         // El reproductor del teléfono para todo ya tiene la canción: él la retoma
         if (NativePlayer.hasItem()) return false
+        // Con el reproductor del teléfono nuevo, este (el antiguo) no se usa nunca: dos a la vez
+        // dejaban los botones sin efecto en lo que sonaba
+        if (NativePlayer.enabled(c)) return false
         if (System.currentTimeMillis() - failedAt < 30_000) return false
         val s = saved(c) ?: return false
-        return ytId.matches(cleanId(s.optString("id"))) && s.optDouble("duration", 0.0) > 0 && AudioServer.port > 0
+        return ytId.matches(ytOf(s)) && s.optDouble("duration", 0.0) > 0 && AudioServer.port > 0
     }
 
     // ===== Reproducir =====
@@ -97,11 +106,11 @@ object NativeResume {
      */
     fun startNext(c: Context): Boolean {
         if (active) return next()
-        if (NativePlayer.hasItem() || AudioServer.port <= 0) return false
+        if (NativePlayer.hasItem() || NativePlayer.enabled(c) || AudioServer.port <= 0) return false
         val s = saved(c) ?: return false
         val up = s.optJSONArray("upcoming") ?: return false
         val n = up.optJSONObject(0) ?: return false
-        if (!ytId.matches(cleanId(n.optString("id")))) return false
+        if (!ytId.matches(ytOf(n))) return false
         app = c.applicationContext
         val rest = JSONArray()
         for (i in 1 until up.length()) rest.put(up.opt(i))
@@ -131,7 +140,7 @@ object NativeResume {
         NativeEq.playStarting(c)
         askFocus()
         report(fromMs)
-        val id = cleanId(t.optString("id"))
+        val id = ytOf(t)
         val mp = MediaPlayer()
         player = mp
         runCatching {

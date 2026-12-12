@@ -507,6 +507,17 @@ class MainActivity : AppCompatActivity() {
                 sendAction("play")
                 return
             }
+            // Reproductor del teléfono nuevo sin nada cargado (la app se cerró, o recién arranca):
+            // suena él al instante desde lo guardado; la página, al abrirse, lo adopta tal cual
+            if (NativePlayer.enabled(c) && !NativeResume.active) {
+                val a0 = current?.get()
+                if (a0 == null || !a0.shown) {
+                    if (NativePlayer.startSaved(c)) {
+                        sendAction("play")
+                        return
+                    }
+                }
+            }
             // Ya suena (o está en pausa) en el reproductor del teléfono: sigue ahí, al instante
             if (NativeResume.active) {
                 NativeResume.resume()

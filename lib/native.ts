@@ -54,7 +54,9 @@ export function reportMediaState(state: {
   /** Id del video (para que otros dispositivos de la cuenta lo puedan poner) */
   id?: string
   /** Lo que viene en la lista: el teléfono sigue con esto si suena por su cuenta (play de la notificación) */
-  upcoming?: { id: string; title: string; artist: string; artwork?: string; duration?: number }[]
+  upcoming?: { id: string; yt?: string; title: string; artist: string; artwork?: string; duration?: number }[]
+  /** Su video de YouTube (las de álbumes lo guardan aparte): el teléfono la retoma con la app cerrada */
+  yt?: string
 }) {
   const n = getNative()
   if (!n) return
