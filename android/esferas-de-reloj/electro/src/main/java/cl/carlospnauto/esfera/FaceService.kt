@@ -102,6 +102,7 @@ object Config : FaceConfig {
         Spot(-0.33f, -0.57f, Action.MUSIC, "Nombre de arriba", hit = 0.12f),
         Spot(0f, 0.555f, Action.ALARMS, "Fecha", hit = 0.11f),
         Spot(0f, 0.72f, Action.MEDIA, "Marca de abajo", hit = 0.09f),
+        Spot(0.42f, 0.466f, Action.ALARMS, "Alarma (bajo los segundos)", hit = 0.09f),
     )
     override val choices = listOf(SCREEN, ACCENT, TOPLINE, GOAL, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
@@ -249,6 +250,24 @@ class ElectroRenderer(
     /** Letra ancha de la foto (Michroma, licencia libre OFL) */
     private val wideFace: Typeface = runCatching { context.resources.getFont(R.font.michroma) }.getOrDefault(Typeface.DEFAULT_BOLD)
 
+    private var alarmCache = ""
+    private var alarmAt = 0L
+
+    /** «ALARM 07:30» con la próxima alarma del reloj, o «ALARM OFF» si no hay */
+    private fun alarmText(): String {
+        val now = System.currentTimeMillis()
+        if (now - alarmAt > 60_000L || alarmCache.isEmpty()) {
+            alarmAt = now
+            val next = runCatching { context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime }.getOrNull()
+            alarmCache = if (next == null) "ALARM OFF" else {
+                val z = java.time.Instant.ofEpochMilli(next).atZone(java.time.ZoneId.systemDefault())
+                val h24 = android.text.format.DateFormat.is24HourFormat(context)
+                "ALARM " + if (h24) "%02d:%02d".format(z.hour, z.minute) else "%d:%02d %s".format((z.hour % 12).let { if (it == 0) 12 else it }, z.minute, if (z.hour < 12) "AM" else "PM")
+            }
+        }
+        return alarmCache
+    }
+
     private fun wide(canvas: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.CENTER, bold: Boolean = true) {
         // Trazo más grueso (como la letra de la foto)
         if (bold) {
@@ -338,7 +357,8 @@ class ElectroRenderer(
             dash(canvas, X(-0.74f), Y(0.452f), r, acc.dashes)
             dash(canvas, X(0.655f), Y(0.452f), r, acc.dashes)
             wide(canvas, "HR  $hr", X(-0.615f), Y(0.47f), r * 0.047f, white, Paint.Align.LEFT)
-            wide(canvas, "ALARM CHRONOGRAPH", X(0.62f), Y(0.466f), r * 0.031f, acc.label, Paint.Align.RIGHT, bold = false)
+            // Bajo los segundos: la próxima alarma del reloj (al tocarla se abren las alarmas)
+            wide(canvas, alarmText(), X(0.62f), Y(0.47f), r * 0.044f, white, Paint.Align.RIGHT)
             bar(canvas, X(-0.74f), X(-0.235f), Y(0.525f), r, acc.bars)
             bar(canvas, X(0.235f), X(0.74f), Y(0.525f), r, acc.bars)
             // Cajita del día (bordes redondeados y esquinas de abajo en bisel)
@@ -363,11 +383,12 @@ class ElectroRenderer(
             stroke.color = acc.bars
             stroke.strokeWidth = r * 0.011f
             canvas.drawPath(path, stroke)
-            wide(canvas, t.dayOfMonth.toString(), cx, Y(0.612f), r * 0.07f, white)
-            val mon = t.month.getDisplayName(TextStyle.SHORT, loc).replace(".", "").replaceFirstChar { it.titlecase(loc) }.take(3)
-            val dow = t.dayOfWeek.getDisplayName(TextStyle.SHORT, loc).replace(".", "").replaceFirstChar { it.titlecase(loc) }.take(3)
-            wide(canvas, mon, X(-0.47f), Y(0.628f), r * 0.068f, white)
-            wide(canvas, dow, X(0.47f), Y(0.628f), r * 0.068f, white)
+            wide(canvas, t.dayOfMonth.toString(), cx, Y(0.618f), r * 0.088f, white)
+            // Mes y día de la semana más grandes y en mayúsculas (se leen de un vistazo)
+            val mon = t.month.getDisplayName(TextStyle.SHORT, loc).replace(".", "").uppercase(loc).take(3)
+            val dow = t.dayOfWeek.getDisplayName(TextStyle.SHORT, loc).replace(".", "").uppercase(loc).take(3)
+            wide(canvas, mon, X(-0.475f), Y(0.638f), r * 0.088f, white)
+            wide(canvas, dow, X(0.475f), Y(0.638f), r * 0.088f, white)
             wide(canvas, "CARLOS P. NAUTO", cx, Y(0.765f), r * 0.038f, white)
         }
 
