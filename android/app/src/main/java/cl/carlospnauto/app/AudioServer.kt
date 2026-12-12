@@ -164,8 +164,10 @@ object AudioServer {
         if (path.startsWith("/r/")) {
             val u = RadioRelay.urlOf(path) ?: return cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.BAD_REQUEST, "text/plain", "no"))
             val back = session.parameters["b"]?.firstOrNull()?.toIntOrNull() ?: 0
+            // El reproductor vuelve a pedir «desde donde iba» (bytes=N-) si la señal tardó: se sigue ahí
+            val from = Regex("bytes=(\\d+)-").find(session.headers["range"].orEmpty())?.groupValues?.get(1)?.toLongOrNull() ?: 0L
             return try {
-                RadioRelay.serve(u, back).apply { addHeader("Access-Control-Allow-Origin", "*") }
+                RadioRelay.serve(u, back, from).apply { addHeader("Access-Control-Allow-Origin", "*") }
             } catch (e: Exception) {
                 cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "text/plain", e.message ?: "error"))
             }

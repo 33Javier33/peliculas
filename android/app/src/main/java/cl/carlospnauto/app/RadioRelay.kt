@@ -30,6 +30,11 @@ object RadioRelay {
     private const val MAX_CAP = 16 shl 20
     /** Lo guardado con que parte al dar play en vivo (arranque al instante) */
     private const val BURST_SECONDS = 2
+    /** Al reconectar: cuánto se junta antes de comparar con lo guardado, y el pedazo que debe calzar */
+    private const val SYNC_BYTES = 48 * 1024
+    private const val NEEDLE_BYTES = 4096
+    /** Hasta cuántos segundos atrás se busca lo repetido */
+    private const val OVERLAP_SECONDS = 90
 
     private val sessions = ConcurrentHashMap<String, Session>()
 
@@ -70,15 +75,22 @@ object RadioRelay {
         session(url).touch()
     }
 
-    /** Respuesta para el reproductor: el audio desde [back] segundos atrás del vivo (0 = vivo) */
-    fun serve(url: String, back: Int): NanoHTTPD.Response {
+    /**
+     * Respuesta para el reproductor: el audio desde [back] segundos atrás del vivo (0 = vivo).
+     * [from] > 0: el reproductor vuelve a pedirla «desde el byte [from]» (se demoró la señal y se le acabó la
+     * espera): sigue justo donde quedó. Antes partía de nuevo unos segundos atrás (se repetían en
+     * bucle) y respondía «200», con lo que el reproductor se saltaba todo lo ya escuchado (se callaba).
+     */
+    fun serve(url: String, back: Int, from: Long = 0L): NanoHTTPD.Response {
         val s = session(url)
         s.touch()
         s.awaitData(8000)
         if (s.total == 0L) {
             return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.SERVICE_UNAVAILABLE, "text/plain", s.error.ifEmpty { "sin señal" })
         }
-        val r = NanoHTTPD.newChunkedResponse(NanoHTTPD.Response.Status.OK, s.mime, s.reader(back))
+        // Al seguir se responde «206»: el reproductor toma lo que llega como la continuación (sin saltar nada)
+        val status = if (from > 0) NanoHTTPD.Response.Status.PARTIAL_CONTENT else NanoHTTPD.Response.Status.OK
+        val r = NanoHTTPD.newChunkedResponse(status, s.mime, if (from > 0) s.resumeReader(from) else s.reader(back))
         r.addHeader("Cache-Control", "no-store")
         return r
     }
@@ -116,6 +128,8 @@ object RadioRelay {
         private val titles = ArrayList<Pair<Long, String>>()
         /** El lector más reciente (el reproductor) */
         @Volatile private var active: Reader? = null
+        /** Posición guardada que corresponde al byte 0 de lo que pidió el reproductor (para seguir en el byte N) */
+        @Volatile private var base = -1L
 
         fun touch() {
             lastUse = SystemClock.elapsedRealtime()
@@ -198,8 +212,69 @@ object RadioRelay {
             }
         }
 
+        // Al reconectar, muchas emisoras mandan primero sus últimos segundos (lo que ya está guardado):
+        // se reconoce ese pedazo y no se guarda dos veces (si no, esos segundos sonaban repetidos)
+        private var syncBuf: java.io.ByteArrayOutputStream? = null
+        private var skipDup = 0L
+
+        private fun audio(b: ByteArray, off0: Int, len0: Int) {
+            var off = off0
+            var len = len0
+            if (skipDup > 0) {
+                val k = minOf(skipDup, len.toLong()).toInt()
+                skipDup -= k
+                off += k
+                len -= k
+            }
+            if (len <= 0) return
+            val sb = syncBuf
+            if (sb == null) return write(b, off, len)
+            sb.write(b, off, len)
+            // ~4 s de audio (máx. 48 KB): lo que suelen mandar de golpe al conectar
+            if (sb.size() < (bps * 4).toInt().coerceIn(NEEDLE_BYTES * 2, SYNC_BYTES)) return
+            syncBuf = null
+            val data = sb.toByteArray()
+            val overlap = overlap(data)
+            when {
+                overlap <= 0 -> write(data, 0, data.size)
+                overlap >= data.size -> skipDup = overlap - data.size
+                else -> write(data, overlap.toInt(), data.size - overlap.toInt())
+            }
+            if (overlap > 0) Log.i(TAG, "Emisora $url: ${overlap} bytes repetidos al reconectar (no se guardan)")
+        }
+
+        /** Cuánto del comienzo de [data] ya está guardado (0 si nada): lo más reciente que calce entero */
+        private fun overlap(data: ByteArray): Long {
+            // Se copia lo último guardado y se busca afuera (sin detener al reproductor mientras)
+            val tail = synchronized(lock) {
+                if (cap == 0 || total == 0L) return 0L
+                val from = maxOf(0L, total - cap, total - (OVERLAP_SECONDS * bps).toLong())
+                val t = ByteArray((total - from).toInt())
+                for (i in t.indices) t[i] = ring[((from + i) % cap).toInt()]
+                t
+            }
+            val needle = minOf(data.size, NEEDLE_BYTES)
+            if (tail.size < needle) return 0L
+            val first = data[0]
+            var p = tail.size - needle
+            while (p >= 0) {
+                if (tail[p] == first) {
+                    // Todo lo que se superpone tiene que ser igual (no solo el comienzo)
+                    val n = minOf(data.size, tail.size - p)
+                    var j = 1
+                    while (j < n && tail[p + j] == data[j]) j++
+                    if (j == n) return (tail.size - p).toLong()
+                }
+                p--
+            }
+            return 0L
+        }
+
         /** Lee la emisora: el audio al guardado; los metadatos (cada [metaint] bytes) se sacan aparte */
         private fun pump(input: InputStream, metaint: Int) {
+            // Reconexión (ya había audio): se revisa si lo primero que llega ya estaba
+            syncBuf = if (total > 0) java.io.ByteArrayOutputStream(SYNC_BYTES + 16 * 1024) else null
+            skipDup = 0
             val buf = ByteArray(16 * 1024)
             var untilMeta = metaint
             var metaLeft = -1 // -1: no está leyendo metadatos
@@ -211,11 +286,11 @@ object RadioRelay {
                 var i = 0
                 while (i < n) {
                     if (metaint <= 0) {
-                        write(buf, i, n - i)
+                        audio(buf, i, n - i)
                         i = n
                     } else if (metaLeft < 0 && untilMeta > 0) {
                         val k = minOf(untilMeta, n - i)
-                        write(buf, i, k)
+                        audio(buf, i, k)
                         i += k
                         untilMeta -= k
                     } else if (metaLeft < 0) {
@@ -287,12 +362,33 @@ object RadioRelay {
             }
         }
 
+        /** Sigue en el byte [n] de lo que ya recibió el reproductor (si no se sabe, en vivo) */
+        fun resumeReader(n: Long): Reader {
+            synchronized(lock) {
+                if (base < 0) return reader(0)
+                // El pedido anterior quedó colgado esperando la señal: se termina (el reproductor ya lo dejó)
+                active?.stop()
+                val oldest = maxOf(0L, total - cap)
+                val want = base + n
+                val pos = want.coerceIn(oldest, total).let { if (it == want) it else align(it) }
+                // Si no se pudo seguir exacto (lo pedido ya no está guardado), lo que siga cuenta desde aquí
+                base = pos - n
+                val r = Reader(pos)
+                readers++
+                active = r
+                touch()
+                return r
+            }
+        }
+
         fun reader(back: Int): Reader {
             synchronized(lock) {
                 val oldest = maxOf(0L, total - cap)
                 val want = if (back > 0) total - (back * bps).toLong() else total - (BURST_SECONDS * bps).toLong()
                 var pos = want.coerceIn(oldest, total)
                 pos = align(pos)
+                active?.stop()
+                base = pos
                 val r = Reader(pos)
                 readers++
                 active = r
@@ -332,6 +428,15 @@ object RadioRelay {
 
         inner class Reader(@Volatile var pos: Long) : InputStream() {
             @Volatile private var closed = false
+            /** Lo reemplazó otro pedido del reproductor: termina sin descontarse (eso lo hace close) */
+            @Volatile private var stopped = false
+
+            fun stop() {
+                synchronized(lock) {
+                    stopped = true
+                    lock.notifyAll()
+                }
+            }
 
             override fun read(): Int {
                 val one = ByteArray(1)
@@ -342,13 +447,17 @@ object RadioRelay {
             override fun read(b: ByteArray, off: Int, len: Int): Int {
                 if (len == 0) return 0
                 synchronized(lock) {
-                    while (!closed && alive && pos >= total) lock.wait(1000)
-                    if (closed) return -1
+                    while (!closed && !stopped && alive && pos >= total) lock.wait(1000)
+                    if (closed || stopped) return -1
                     // La emisora se perdió del todo: error (no «fin»), así el reproductor vuelve a pedirla
                     if (pos >= total) throw java.io.IOException("emisora sin señal")
                     val oldest = maxOf(0L, total - cap)
                     // Pausa más larga que lo guardado: sigue desde lo más antiguo que queda
-                    if (pos < oldest) pos = align(oldest)
+                    if (pos < oldest) {
+                        val np = align(oldest)
+                        if (active === this && base >= 0) base += np - pos
+                        pos = np
+                    }
                     val at = (pos % cap).toInt()
                     val k = minOf(len.toLong(), total - pos, (cap - at).toLong()).toInt()
                     System.arraycopy(ring, at, b, off, k)
