@@ -2,6 +2,7 @@
 
 import { NO_POSTER } from '@/lib/no-poster'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSnapSwipe } from '@/lib/snap-swipe'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft, Heart, MessageCircle, Share2, MoreVertical, Play, Loader2, VolumeX, Volume2, EyeOff, X, Repeat1, ChevronsDown } from 'lucide-react'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
@@ -134,6 +135,7 @@ export default function ShortsClient({ channel, onClose }: { channel?: ChannelVi
     setTimeout(() => setAutoHint(null), 1800)
   }
   const scroller = useRef<HTMLDivElement>(null)
+  useSnapSwipe(scroller)
   const seeds = useRef<{ q: string; next?: string; done?: boolean }[]>([])
   const seedAt = useRef(0)
   const have = useRef(new Set<string>())
@@ -285,7 +287,7 @@ export default function ShortsClient({ channel, onClose }: { channel?: ChannelVi
 
   return (
     <div className={`fixed inset-x-0 top-0 bottom-14 sm:bottom-0 ${channel ? 'z-[100]' : 'z-[84]'} bg-black`}>
-      <div ref={scroller} className="h-full overflow-y-scroll snap-y snap-mandatory [scrollbar-width:none] overscroll-contain">
+      <div ref={scroller} className="h-full overflow-y-scroll touch-pan-y snap-y snap-mandatory [scrollbar-width:none] overscroll-contain">
         {list.map((s, i) => (
           <section key={s.id} className="relative h-full w-full snap-start snap-always flex items-center justify-center overflow-hidden">
             {Math.abs(i - active) <= 1 ? (

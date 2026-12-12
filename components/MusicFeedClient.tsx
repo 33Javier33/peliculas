@@ -3,6 +3,7 @@
 import { nativePrefetchVideo } from '@/lib/native'
 import { phoneVideoHeight, getVideoQuality } from '@/lib/video-quality'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSnapSwipe } from '@/lib/snap-swipe'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Search, Heart, Share2, Headphones, Loader2, ExternalLink, ArrowLeft } from 'lucide-react'
@@ -64,6 +65,7 @@ export default function MusicFeedClient({ channel }: { channel?: ChannelFeed } =
   // Hasta qué video está permitido cargar (el siguiente se habilita a los 6 s del que se ve)
   const [preloaded, setPreloaded] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
+  useSnapSwipe(boxRef)
   // Lo que se ve ahora (para pasar su audio a segundo plano)
   const activeRef = useRef(0)
   activeRef.current = active
@@ -297,7 +299,7 @@ export default function MusicFeedClient({ channel }: { channel?: ChannelFeed } =
 
       <div
         ref={boxRef}
-        className="h-full w-full overflow-y-scroll snap-y snap-mandatory overscroll-contain [scrollbar-width:none]"
+        className="h-full w-full overflow-y-scroll touch-pan-y snap-y snap-mandatory overscroll-contain [scrollbar-width:none]"
         onScroll={(e) => {
           // (mientras la pantalla se mueve sola hasta el video que suena, no cuenta como elegir otro)
           if (performance.now() < autoScrollUntil.current) return
