@@ -5,7 +5,8 @@ import { useShallow } from 'zustand/react/shallow'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { readSession, writeSession } from '@/lib/session-cache'
-import { Search, Loader2, AlertCircle, Heart, MapPin, LocateFixed, ChevronDown } from 'lucide-react'
+import { Search, Loader2, AlertCircle, Heart, MapPin, LocateFixed, ChevronDown, Radio } from 'lucide-react'
+import RadioDial from '@/components/RadioDial'
 import { useMusicStore } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import type { RadioStation } from '@/lib/live'
@@ -70,6 +71,8 @@ export default function RadioClient() {
   }
   // "Cerca de mí": de dónde salió la ubicación (GPS del teléfono o aproximada por la conexión)
   const [near, setNear] = useState<{ source: 'gps' | 'ip' | 'none'; city?: string } | null>(null)
+  // Dial FM (buscar por frecuencia, como una radio de antes)
+  const [dialOpen, setDialOpen] = useState(false)
 
   const { play, queue, currentIndex, isPlaying, isVisible } = useMusicStore(
     useShallow((s) => ({
@@ -329,10 +332,11 @@ export default function RadioClient() {
           </section>
         )}
 
-        {/* Cerca de mí */}
+        {/* Cerca de mí y dial FM */}
+        <div className="flex gap-2 mb-3">
         <button
           onClick={findNearby}
-          className={`w-full sm:w-auto mb-3 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-sm font-bold font-display transition-colors ${
+          className={`flex-1 sm:flex-none sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-sm font-bold font-display transition-colors ${
             near
               ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300'
               : 'bg-violet-500 hover:bg-violet-400 text-white shadow-glow'
@@ -340,6 +344,19 @@ export default function RadioClient() {
         >
           <LocateFixed className="w-4 h-4" /> Radios cerca de mí
         </button>
+        <button
+          onClick={() => setDialOpen((v) => !v)}
+          aria-expanded={dialOpen}
+          className={`shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-sm font-bold font-display transition-colors ${
+            dialOpen ? 'bg-amber-400/15 border border-amber-300/40 text-amber-200' : 'bg-surface-2 border border-white/10 text-white'
+          }`}
+        >
+          <Radio className="w-4 h-4" /> Dial FM
+        </button>
+        </div>
+        {dialOpen && (
+          <RadioDial country={country && country !== 'WORLD' ? country : 'CL'} onPlay={(list, i) => play(list.map(toTrack), i)} onClose={() => setDialOpen(false)} />
+        )}
 
         {/* Filtros: país, ciudad y búsqueda */}
         <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 mb-6">
