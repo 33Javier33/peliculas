@@ -39,6 +39,24 @@ const writeSet = (k: string, s: Set<string>, max = 600) => {
   } catch {}
 }
 
+/** País del teléfono (idioma «es-CL» → CL); vacío si no lo dice (el servidor usa el de la conexión) */
+function userRegion(): string {
+  if (typeof navigator === 'undefined') return ''
+  for (const l of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+    const m = l?.match(/^[a-z]{2,3}-([A-Z]{2})$/i)
+    if (m && m[1].toUpperCase() !== 'US') return m[1].toUpperCase()
+  }
+  return ''
+}
+function countryNameEs(cc: string): string {
+  if (!cc) return ''
+  try {
+    return new Intl.DisplayNames(['es'], { type: 'region' }).of(cc) || ''
+  } catch {
+    return ''
+  }
+}
+
 const GENERAL_MEDIA = ['', 'humor', 'curiosidades', 'películas', 'series', 'fútbol', 'recetas', 'animales', 'tecnología', 'viajes']
 const GENERAL_MUSIC = ['', 'música', 'cover acústico', 'guitarra', 'batería', 'en vivo concierto', 'detrás de cámaras canción', 'karaoke']
 
@@ -104,6 +122,9 @@ export default function ShortsClient() {
     setLiked(readSet(LIKED_KEY))
     const mine = myArtists()
     const general = shuffle(music ? GENERAL_MUSIC : GENERAL_MEDIA)
+    // De tu país (p. ej. Chile): humor y lo viral de allá, mezclado con lo demás
+    const country = countryNameEs(userRegion())
+    if (country) general.splice(1, 0, ...(music ? [`música ${country}`] : [`humor ${country}`, `viral ${country}`]))
     const mixed: string[] = ['']
     const pool = [...shuffle(mine), ...general.filter((g) => g)]
     // Más de tus artistas en PulsoMusic; en PulsoMedia, más temas generales
@@ -122,7 +143,8 @@ export default function ShortsClient() {
     for (let tries = 0; tries < seeds.current.length && got.length < 8; tries++) {
       const s = seeds.current[seedAt.current++ % seeds.current.length]
       if (s.done) continue
-      const u = `/api/shorts?q=${encodeURIComponent(s.q)}${s.next ? `&next=${encodeURIComponent(s.next)}` : ''}`
+      const rg = userRegion()
+      const u = `/api/shorts?q=${encodeURIComponent(s.q)}${s.next ? `&next=${encodeURIComponent(s.next)}` : ''}${rg ? `&region=${rg}` : ''}`
       const d = await fetch(u)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null) as { items?: Short[]; next?: string } | null

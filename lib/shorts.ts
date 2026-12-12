@@ -29,6 +29,21 @@ const isoSeconds = (iso?: string) => {
 }
 
 /**
+ * Fuera lo que no es para un público hispano: títulos escritos en otros alfabetos (hindi, tamil,
+ * bengalí, árabe, tailandés, chino, coreano, ruso…) o marcados como de India/Pakistán. Antes el
+ * «lo más visto» con #shorts era casi todo de allá.
+ */
+const FOREIGN_SCRIPT = /[\u0400-\u04FF\u0590-\u06FF\u0750-\u077F\u0900-\u0DFF\u0E00-\u0EFF\u1000-\u109F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/g
+const FOREIGN_WORDS = /\b(india|indian|hindi|bhai|bhojpuri|desi|tamil|telugu|kannada|malayalam|punjabi|bollywood|pakistan|pakistani|bangla|bangladesh|urdu|nepal|nepali|indonesia|bhaiya)\b/i
+export function isForeignShort(title: string, channel = ''): boolean {
+  const text = `${title} ${channel}`
+  const foreign = (text.match(FOREIGN_SCRIPT) || []).length
+  const letters = (text.match(/[A-Za-zÀ-ÿ]/g) || []).length + foreign || 1
+  if (foreign / letters > 0.15) return true
+  return FOREIGN_WORDS.test(text)
+}
+
+/**
  * q: tema o artista ('' = lo más visto de las últimas semanas). next: página siguiente.
  */
 export async function getShorts(q: string, next?: string, region = 'CL'): Promise<ShortsPage> {
@@ -42,10 +57,11 @@ export async function getShorts(q: string, next?: string, region = 'CL'): Promis
     }
   }
   const page = pub ? Number(pub[1]) : 1
-  const found = await publicSearch(`${q || 'shorts'} #shorts`, page).catch(() => [])
+  // (sin tema: en español, no «shorts» a secas, que trae de todo el mundo)
+  const found = await publicSearch(`${q || 'shorts en español'} #shorts`, page).catch(() => [])
   return {
     items: found
-      .filter((v) => (v.lengthSeconds ?? 0) > 0 && (v.lengthSeconds ?? 0) <= MAX_SECONDS)
+      .filter((v) => (v.lengthSeconds ?? 0) > 0 && (v.lengthSeconds ?? 0) <= MAX_SECONDS && !isForeignShort(v.title, v.author))
       .map((v) => ({ id: v.id, title: decodeEntities(v.title), channel: decodeEntities(v.author), thumbnail: `https://i.ytimg.com/vi/${v.id}/oar2.jpg`, seconds: v.lengthSeconds ?? 0, views: v.views })),
     next: found.length ? `pub:${page + 1}` : undefined,
   }
@@ -61,9 +77,10 @@ async function apiShorts(key: string, q: string, next: string | undefined, regio
   u.searchParams.set('maxResults', '25')
   u.searchParams.set('regionCode', region)
   u.searchParams.set('relevanceLanguage', 'es')
-  u.searchParams.set('q', `${q} #shorts`.trim())
+  u.searchParams.set('q', `${q || 'en español'} #shorts`.trim())
   if (!q) {
-    // Sin tema: lo más visto de las últimas 3 semanas (como el feed general)
+    // Sin tema: lo más visto de las últimas 3 semanas en español (antes era lo más visto del mundo
+    // con #shorts: casi todo de India)
     u.searchParams.set('order', 'viewCount')
     u.searchParams.set('publishedAfter', new Date(Date.now() - 21 * 86400_000).toISOString().slice(0, 10) + 'T00:00:00Z')
   }
@@ -101,7 +118,7 @@ async function apiShorts(key: string, q: string, next: string | undefined, regio
           publishedAt: i.snippet.publishedAt,
         }
       })
-      .filter((s) => s.seconds > 0 && s.seconds <= MAX_SECONDS),
+      .filter((s) => s.seconds > 0 && s.seconds <= MAX_SECONDS && !isForeignShort(s.title, s.channel)),
     next: d.nextPageToken,
   }
 }
