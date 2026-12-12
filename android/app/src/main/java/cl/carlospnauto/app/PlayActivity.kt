@@ -29,6 +29,13 @@ class PlayActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setShowWhenLocked(true)
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
         asked = System.currentTimeMillis()
+        // Reproductor del teléfono nuevo: suena él al instante (con la app abierta o cerrada), sin
+        // abrir la app ni pasar por la página
+        if (NativePlayer.enabled(this) && !NativeResume.active) {
+            MainActivity.play(this, fromScreen = true)
+            waitNative(0)
+            return
+        }
         // Ya sonaba en el teléfono, o la app está cerrada y se retoma desde el teléfono: al instante
         if (NativeResume.active || (!MainActivity.isOpen() && NativeResume.start(this))) {
             NativeResume.start(this)
@@ -42,6 +49,21 @@ class PlayActivity : Activity() {
         }
         MainActivity.play(this, fromScreen = true)
         waitSound(0)
+    }
+
+    /** Reproductor nuevo: se cierra apenas suena; si no logró ni cargar la canción, trae la app */
+    private fun waitNative(n: Int) {
+        main.postDelayed({
+            if (isFinishing) return@postDelayed
+            when {
+                MainActivity.soundingSince(asked) -> finish()
+                n >= 32 -> {
+                    if (!NativePlayer.hasItem()) runCatching { startActivity(MainActivity.frontPlayIntent(this)) }
+                    finish()
+                }
+                else -> waitNative(n + 1)
+            }
+        }, 250)
     }
 
     private fun waitSound(n: Int) {

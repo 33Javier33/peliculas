@@ -31,6 +31,29 @@ object NativeEq {
 
     private var dp: DynamicsProcessing? = null
     private var eq: Equalizer? = null
+
+    /**
+     * Sobre qué sonido trabaja: 0 = el sonido general del teléfono (página o reproductor antiguo),
+     * o la sesión de audio del reproductor del teléfono nuevo. En la sesión propia solo toca la
+     * música de la app: queda puesto también en pausa (no se suelta ni se vuelve a enchufar al dar
+     * play, que en muchos teléfonos se oía como una pausa cortita apenas empezaba a sonar)
+     */
+    @Volatile private var session = 0
+
+    /** El reproductor del teléfono nuevo existe (id de su sesión) o se fue (0) */
+    @Synchronized
+    fun useSession(id: Int, c: Context?) {
+        if (id == session) return
+        val was = lastKey
+        release()
+        session = id
+        loadWanted(c)
+        main.removeCallbacks(idleOff)
+        // En la sesión propia se deja puesto ya (antes de que suene nada)
+        val w = wanted
+        if (id != 0 && w != null) applyInternal(w)
+        else if (id == 0 && was.startsWith("true|") && w != null) applyInternal(w)
+    }
     // Si falla (p. ej. al cambiar a audífonos Bluetooth) se vuelve a intentar al rato: antes quedaba
     // apagado hasta reiniciar la app
     private var failedAt = 0L
@@ -78,6 +101,8 @@ object NativeEq {
 
     @Synchronized
     private fun idleRelease() {
+        // (en la sesión propia no molesta a nadie: queda puesto)
+        if (session != 0) return
         if (lastKey.startsWith("true|")) release()
     }
 
@@ -118,7 +143,8 @@ object NativeEq {
 
     private fun applyInternal(json: String): String {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return "unsupported"
-        val on = o.optBoolean("on")
+        // En la sesión propia, en pausa sigue puesto lo elegido (apagarlo y prenderlo cortaba)
+        val on = o.optBoolean("on") || (session != 0 && o.optBoolean("want", false))
         val arr = o.optJSONArray("gains")
         val gains = DoubleArray(APP_FREQS.size) { (arr?.optDouble(it, 0.0) ?: 0.0).coerceIn(-12.0, 12.0) }
         val leveler = o.optBoolean("leveler")
@@ -180,7 +206,7 @@ object NativeEq {
             return "ok"
         }
         val d = dp ?: DynamicsProcessing(
-            PRIORITY, 0,
+            PRIORITY, session,
             DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2,
                 withEq, if (withEq) BANDS else 0, // ecualizador (solo si no hay Equalizer clásico)
@@ -229,7 +255,7 @@ object NativeEq {
             eq?.setEnabled(false)
             return "ok"
         }
-        val e = eq ?: Equalizer(PRIORITY, 0).also { eq = it }
+        val e = eq ?: Equalizer(PRIORITY, session).also { eq = it }
         val range = e.bandLevelRange
         val n = e.numberOfBands.toInt()
         val levels = DoubleArray(n) { b -> gainAt(e.getCenterFreq(b.toShort()) / 1000.0, gains) }

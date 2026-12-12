@@ -131,6 +131,9 @@ object NativePlayer {
         runCatching {
             enhancer = LoudnessEnhancer(p.audioSessionId).apply { setEnabled(false) }
         }.onFailure { Log.w(TAG, "Sin LoudnessEnhancer: ${it.message}") }
+        // El ecualizador va pegado a la música de este reproductor (no al sonido general): queda
+        // puesto en pausa y no se vuelve a enchufar al dar play (eso se oía como una pausa cortita)
+        runCatching { NativeEq.useSession(p.audioSessionId, c) }
         main.removeCallbacks(ticker)
         main.post(ticker)
         return p
@@ -140,6 +143,7 @@ object NativePlayer {
         main.removeCallbacks(ticker)
         runCatching { enhancer?.release() }
         enhancer = null
+        if (exo != null) runCatching { NativeEq.useSession(0, app) }
         exo?.let { p ->
             p.removeListener(listener)
             runCatching { p.release() }
