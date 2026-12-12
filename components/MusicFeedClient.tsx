@@ -5,7 +5,7 @@ import { phoneVideoHeight, getVideoQuality } from '@/lib/video-quality'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Search, Heart, Share2, Headphones, Loader2, ExternalLink } from 'lucide-react'
+import { Search, Heart, Share2, Headphones, Loader2, ExternalLink, ArrowLeft } from 'lucide-react'
 import { useMusicStore } from '@/store/musicStore'
 import { withoutBlocked } from '@/store/blockStore'
 import { useMyArtists, artistVideoRows, pickArtists, interleave, videoOf, type V, type Row } from '@/lib/music-videos-data'
@@ -27,7 +27,10 @@ const PRELOAD_AT = 6 // segundos del video que se ve para preparar el siguiente
 /** ¿El navegador ya dejó sonar la página (hubo un toque o clic)? Entonces el video puede arrancar con sonido */
 const canSound = () => typeof navigator !== 'undefined' && !!(navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive
 
-export default function MusicFeedClient() {
+/** Videos de un canal (al tocar el nombre del canal): empieza por el video que se veía */
+type ChannelFeed = { name: string; video: V | null }
+
+export default function MusicFeedClient({ channel }: { channel?: ChannelFeed } = {}) {
   const router = useRouter()
   const mine = useMyArtists()
   // Los artistas se toman una vez por visita: dar ♥ no rehace la lista (ni salta al siguiente video)
@@ -37,12 +40,20 @@ export default function MusicFeedClient() {
   }, [mine, seed])
   // La lista se guarda durante la visita: al volver a la app (aunque Android haya recargado la
   // página) sigue la misma, no una nueva desde el principio
-  const [videos, setVideos] = useState<V[]>(() => (typeof window !== 'undefined' && readSession<V[]>('cpn-feed')) || [])
-  const [loading, setLoading] = useState(() => !(typeof window !== 'undefined' && readSession<V[]>('cpn-feed')?.length))
+  const [videos, setVideos] = useState<V[]>(() => (channel ? (channel.video ? [channel.video] : []) : (typeof window !== 'undefined' && readSession<V[]>('cpn-feed')) || []))
+  const [loading, setLoading] = useState(() => !!channel || !(typeof window !== 'undefined' && readSession<V[]>('cpn-feed')?.length))
   useEffect(() => {
-    if (videos.length) writeSession('cpn-feed', videos)
-  }, [videos])
-  const [active, setActive] = useState(0)
+    if (videos.length && !channel) writeSession('cpn-feed', videos)
+  }, [videos, channel])
+  // Al volver de un canal: el mismo video donde estabas (no desde el primero)
+  const [active, setActive] = useState(() => {
+    if (channel || typeof window === 'undefined') return 0
+    const at = readSession<number>('cpn-feed-at') ?? 0
+    return at > 0 && at < (readSession<V[]>('cpn-feed')?.length ?? 0) ? at : 0
+  })
+  useEffect(() => {
+    if (!channel) writeSession('cpn-feed-at', active)
+  }, [active, channel])
   // La imagen del video que sigue se deja lista mientras se ve este (aparece al instante al deslizar)
   useEffect(() => {
     const next = videos[active + 1]
@@ -80,6 +91,10 @@ export default function MusicFeedClient() {
       if ((h === 0 || Math.round(el.scrollTop / h) !== i) && n++ < 40) requestAnimationFrame(go)
     }
     go()
+  }, [])
+  useEffect(() => {
+    if (active > 0) scrollToIndex(active)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // Al salir de la app (pantalla bloqueada, otra app) el sonido pasa al reproductor de abajo,
   // que sí sigue en segundo plano. Al volver, el video retoma en el mismo segundo.
@@ -178,8 +193,37 @@ export default function MusicFeedClient() {
   }, [native, currentId, videos]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cada visita elige otros artistas y otra búsqueda: la sección no sale siempre igual
+  // Videos del canal: el que se veía primero y después los más vistos del canal
   useEffect(() => {
-    if (!seed) return
+    if (!channel) return
+    let alive = true
+    const p = new URLSearchParams({ name: channel.name })
+    if (channel.video) p.set('video', channel.video.id)
+    fetch(`/api/youtube/channel-videos?${p.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((d: { items?: V[] } | null) => {
+        if (!alive) return
+        setLoading(false)
+        const first = channel.video
+        const rest = withoutBlocked((d?.items ?? []).filter((x) => x.id !== first?.id))
+        if (!rest.length) return
+        const list = first ? [first, ...rest] : rest
+        setVideos(list)
+        // Lo que suena es el video que se veía: los del canal siguen a continuación (sin cortarlo)
+        const st = useMusicStore.getState()
+        const cur = st.isVisible ? st.queue[st.currentIndex] : null
+        if (nativeRef.current && first && cur && cur.id.replace(/^yta-/, '') === first.id) {
+          useMusicStore.setState({ queue: [cur, ...rest.map(videoOf)], currentIndex: 0 })
+        }
+      })
+    return () => {
+      alive = false
+    }
+  }, [channel])
+
+  useEffect(() => {
+    if (!seed || channel) return
     // (ya hay lista de esta visita: no se arma otra)
     if (readSession<V[]>('cpn-feed')?.length) return setLoading(false)
     if (!seed.length) return setLoading(false)
@@ -214,7 +258,19 @@ export default function MusicFeedClient() {
   return (
     <div className="fixed inset-x-0 top-0 bottom-14 sm:bottom-0 z-[84] bg-black text-white">
       <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3 bg-gradient-to-b from-black/80 to-transparent pointer-events-none">
-        <p className="font-bold text-sm">Videos para ti</p>
+        {channel ? (
+          <div className="flex items-center gap-1 min-w-0 -ml-2">
+            <button onClick={() => (history.length > 1 ? router.back() : router.push('/music/feed'))} className="pointer-events-auto w-10 h-10 flex items-center justify-center shrink-0" aria-label="Volver">
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <div className="min-w-0">
+              <p className="font-bold text-sm truncate">{channel.name}</p>
+              <p className="text-xs text-white/70">Videos del canal</p>
+            </div>
+          </div>
+        ) : (
+          <p className="font-bold text-sm">Videos para ti</p>
+        )}
         <Link href="/music/videos" className="pointer-events-auto w-10 h-10 rounded-full bg-black/50 flex items-center justify-center" aria-label="Buscar videos y géneros">
           <Search className="w-5 h-5" />
         </Link>
@@ -225,7 +281,13 @@ export default function MusicFeedClient() {
           <Loader2 className="w-7 h-7 animate-spin" />
         </div>
       )}
-      {!loading && videos.length === 0 && (
+      {!loading && videos.length === 0 && channel && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+          <p className="text-lg font-semibold">No se encontraron videos de este canal</p>
+          <button onClick={() => router.back()} className="mt-2 text-violet-300 underline text-sm">Volver</button>
+        </div>
+      )}
+      {!loading && videos.length === 0 && !channel && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
           <p className="text-lg font-semibold">Aún no hay videos para ti</p>
           <p className="text-slate-400 text-sm">Sigue artistas o guarda canciones en tu biblioteca y aquí aparecen sus videos.</p>
@@ -260,6 +322,11 @@ export default function MusicFeedClient() {
             }}
             native={native}
             onEnded={() => goTo(i + 1)}
+            onChannel={
+              channel || !v.channel
+                ? undefined
+                : () => router.push(`/music/feed/canal?nombre=${encodeURIComponent(v.channel)}&v=${v.id}&t=${encodeURIComponent(v.title.slice(0, 200))}`)
+            }
             onSong={() => {
               useMusicStore.getState().play([videoOf(v)], 0)
               useMusicStore.getState().setIsPlaying(true)
@@ -280,8 +347,11 @@ function FeedItem({
   onInfo,
   onEnded,
   onSong,
+  onChannel,
   native = false,
 }: {
+  /** Tocar el nombre del canal: sus videos */
+  onChannel?: () => void
   /** App: solo imagen, pegada al sonido del reproductor de la app */
   native?: boolean
   v: V
@@ -472,7 +542,13 @@ function FeedItem({
 
       <div className="absolute left-0 right-20 bottom-6 z-20 px-4 pointer-events-none">
         <p className="font-bold text-base leading-tight line-clamp-2 drop-shadow">{v.title}</p>
-        <p className="text-slate-300 text-sm truncate mt-1 drop-shadow">{v.channel}</p>
+        {onChannel ? (
+          <button onClick={onChannel} className="pointer-events-auto mt-0.5 -mx-1 px-1 py-1 max-w-full text-left text-slate-200 text-sm font-semibold truncate drop-shadow underline decoration-white/30 underline-offset-4 active:opacity-70" aria-label={`Ver los videos del canal ${v.channel}`}>
+            {v.channel} ›
+          </button>
+        ) : (
+          <p className="text-slate-300 text-sm truncate mt-1 drop-shadow">{v.channel}</p>
+        )}
       </div>
     </section>
   )
