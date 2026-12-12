@@ -43,6 +43,7 @@ object NativePlayer {
 
     // ===== Lo que pidió la página =====
     private var pageVolume = 1f
+    private var volLoaded = false
     private var normalize = true
     private var repeatOne = false
     /** Lo que sigue (lo manda la página): {id, src, title, artist, album, artwork, duration, liked} */
@@ -128,6 +129,11 @@ object NativePlayer {
             .build()
         p.addListener(listener)
         exo = p
+        if (!volLoaded) {
+            volLoaded = true
+            runCatching { pageVolume = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("vol", pageVolume) }
+            p.volume = pageVolume
+        }
         runCatching {
             enhancer = LoudnessEnhancer(p.audioSessionId).apply { setEnabled(false) }
         }.onFailure { Log.w(TAG, "Sin LoudnessEnhancer: ${it.message}") }
@@ -151,7 +157,7 @@ object NativePlayer {
         exo = null
     }
 
-    private fun item(src: String, id: String): MediaItem = MediaItem.Builder().setUri(src).setMediaId(id).build()
+    private fun item(src: String, id: String): MediaItem = MediaItem.Builder().setUri(fixPort(src)).setMediaId(id).build()
     private fun uriAt(p: ExoPlayer, i: Int): String = runCatching { p.getMediaItemAt(i).localConfiguration?.uri?.toString() }.getOrNull().orEmpty()
 
     /** La página cambió de canción (o la misma con otra dirección) */
@@ -167,12 +173,13 @@ object NativePlayer {
             return@post
         }
         val idx = p.currentMediaItemIndex
-        if (p.mediaItemCount > 0 && uriAt(p, idx) == src && p.playbackState != Player.STATE_IDLE) {
+        // (misma dirección aunque cambie lo que va tras «?»: recargarla era un corte al despertar la página)
+        if (p.mediaItemCount > 0 && noQuery(uriAt(p, idx)) == noQuery(fixPort(src)) && p.playbackState != Player.STATE_IDLE && p.playerError == null) {
             // Ya es la que suena (p. ej. pasó sola a ella sin silencio): solo se actualizan sus datos
             if (m != null) cur = m
             return@post
         }
-        if (idx + 1 < p.mediaItemCount && uriAt(p, idx + 1) == src) {
+        if (idx + 1 < p.mediaItemCount && noQuery(uriAt(p, idx + 1)) == noQuery(fixPort(src))) {
             // Ya estaba cargada a continuación: empieza al instante
             if (m != null) pendingMeta = m
             cmdItem = "page"
@@ -193,11 +200,24 @@ object NativePlayer {
 
     /** Dirección en el teléfono de una canción guardada (la suya, o la de su video de YouTube) */
     private fun srcOf(t: JSONObject): String? {
-        t.optString("src").takeIf { it.startsWith("http://127.0.0.1:") }?.let { return it }
+        t.optString("src").takeIf { it.startsWith("http://127.0.0.1:") }?.let { return fixPort(it) }
         val yt = t.optString("yt").takeIf { ytIdRe.matches(it) } ?: t.optString("id").removePrefix("yta-").takeIf { ytIdRe.matches(it) } ?: return null
         if (AudioServer.port <= 0) return null
         return "http://127.0.0.1:${AudioServer.port}/yt/$yt"
     }
+
+    /**
+     * El servidor de audio del teléfono cambia de puerto cada vez que Android reinicia la app: una
+     * dirección guardada antes (play desde el auto, el widget o la notificación tras horas en
+     * pausa) apuntaba a un puerto muerto y no sonaba nada. Se pasa al puerto de ahora.
+     */
+    private val portRe = Regex("^http://127\\.0\\.0\\.1:\\d+/")
+    fun fixPort(src: String): String {
+        val port = AudioServer.port
+        if (port <= 0 || !portRe.containsMatchIn(src)) return src
+        return src.replaceFirst(portRe, "http://127.0.0.1:$port/")
+    }
+    private fun noQuery(u: String) = u.substringBefore('?')
 
     /**
      * Play (o siguiente, con [skip]) desde el widget, la notificación o los audífonos con la página
@@ -241,6 +261,7 @@ object NativePlayer {
             p.setMediaItem(item(track.optString("src"), track.optString("id")), fromMs)
             p.prepare()
             playGen++
+            phonePlayAt = SystemClock.elapsedRealtime()
             NativeEq.playStarting(app)
             p.playWhenReady = true
             itemGen++
@@ -250,11 +271,22 @@ object NativePlayer {
         return true
     }
 
+    /** Cuándo se dio play desde el teléfono (widget, notificación, auto, audífonos) */
+    @Volatile private var phonePlayAt = 0L
+
     fun play(reason: String = "page") = main.post {
         if (!inUse) return@post
+        if (reason != "page") phonePlayAt = SystemClock.elapsedRealtime()
         val p = exo ?: return@post
         if (p.mediaItemCount == 0) return@post
         if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+        // Quedó con error (p. ej. la dirección de un puerto viejo): se vuelve a cargar desde su segundo
+        if (p.playerError != null && p.mediaItemCount > 0) {
+            val at = p.currentPosition
+            val mi = p.currentMediaItem
+            val u = uriAt(p, p.currentMediaItemIndex)
+            if (mi != null && u.isNotEmpty()) p.setMediaItem(item(u, mi.mediaId), at)
+        }
         if (p.playbackState == Player.STATE_IDLE) p.prepare()
         if (!p.playWhenReady) {
             playGen++
@@ -267,6 +299,14 @@ object NativePlayer {
 
     fun pause(reason: String = "page") = main.post {
         val p = exo ?: return@post
+        // La página dormida, al despertar justo después de un play del teléfono, mandaba una pausa
+        // vieja (de antes del play) y en seguida el play: se oía un corte cortito. Se ignora y la
+        // página se entera de que suena
+        if (reason == "page" && p.playWhenReady && SystemClock.elapsedRealtime() - phonePlayAt < 2000) {
+            playGen++
+            snap()
+            return@post
+        }
         if (p.playWhenReady) {
             cmdPause = reason
             p.playWhenReady = false
@@ -277,6 +317,11 @@ object NativePlayer {
 
     fun seek(ms: Long) = main.post {
         val p = exo ?: return@post
+        // Casi el mismo segundo en que va: no se mueve (cada salto vacía lo cargado y se oía un corte)
+        if (p.playbackState == Player.STATE_READY && kotlin.math.abs(ms - p.currentPosition) < 300) {
+            report()
+            return@post
+        }
         sSeeking = true
         p.seekTo(ms.coerceAtLeast(0L))
         sPos = ms
@@ -285,7 +330,11 @@ object NativePlayer {
     }
 
     fun setVolume(v: Float) = main.post {
-        pageVolume = v.coerceIn(0f, 1f)
+        val nv = v.coerceIn(0f, 1f)
+        // Se recuerda: tras reiniciarse la app, el play del widget o del auto suena al mismo volumen
+        // (antes partía al 100 % y bajaba al despertar la página)
+        if (nv > 0f && nv != pageVolume) runCatching { app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putFloat("vol", nv)?.apply() }
+        pageVolume = nv
         applyVolume()
     }
 
@@ -339,6 +388,9 @@ object NativePlayer {
         }
         return true
     }
+
+    /** ¿Puede ir atrás él solo? (reiniciar la canción o volver a una que tocó él) */
+    fun canPrev(): Boolean = inUse && exo != null && (sPos > 3000 || history.isNotEmpty())
 
     fun prev() = main.post {
         val p = exo ?: return@post
@@ -508,10 +560,12 @@ object NativePlayer {
         p.volume = pageVolume * cut
         enhancer?.let { e ->
             runCatching {
+                // Una vez prendido no se apaga (prender/apagar el realce con música sonando se oía
+                // como un corte cortito): sin realce queda en 0
                 if (gainDb > 0.2f) {
                     e.setTargetGain((gainDb * 100).toInt())
-                    e.setEnabled(true)
-                } else e.setEnabled(false)
+                    if (!e.enabled) e.setEnabled(true)
+                } else if (e.enabled) e.setTargetGain(0)
             }
         }
     }

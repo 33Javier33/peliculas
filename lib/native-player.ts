@@ -350,6 +350,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     () => posNow(),
     (v: number) => {
       const t = Math.max(0, Number(v) || 0)
+      // Casi el mismo segundo en que va: no se toca (cada salto vacía lo cargado: un corte cortito)
+      if (st && st.state === 3 && st.playing && Math.abs(t - posNow()) < 0.3) return
       // Recién adoptado: la página quiere «retomar» el segundo que tenía guardado (viejo); el
       // teléfono ya va donde corresponde y no se mueve
       if (performance.now() < adoptUntil - 5000 && Math.abs(t - posNow()) > 1) return
@@ -464,6 +466,16 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       if (!phone) return origPause.call(el)
       window.clearTimeout(loadPauseTimer)
       const was = !paused
+      // La página ya estaba en pausa y el teléfono empezó a sonar por su cuenta (play del widget, la
+      // notificación, el auto o los audífonos) sin que la página se enterara aún: esta pausa es vieja
+      // (cortaba el sonido un instante al despertar). Se deja sonando y la página se pone al día
+      if (!was && lastPlay >= 0) {
+        const s0 = poll()
+        if (s0 && s0.pw && s0.playGen !== lastPlay) {
+          tick()
+          return
+        }
+      }
       paused = true
       try {
         n.npPause()

@@ -75,10 +75,36 @@ class PlaybackService : Service() {
             })
             isActive = true
         }
+        // Servicio recién creado (Android lo había cerrado y lo despierta un botón del auto o de los
+        // audífonos): muestra lo último que sonaba mientras arranca
+        runCatching {
+            NativeResume.savedState(this)?.let { s ->
+                title = s.optString("title")
+                trackId = s.optString("id")
+                artist = s.optString("artist")
+                album = s.optString("album")
+                liked = s.optBoolean("liked")
+                positionMs = (s.optDouble("position", 0.0) * 1000).toLong()
+                durationMs = (s.optDouble("duration", 0.0) * 1000).toLong().coerceAtLeast(0L)
+                positionAt = android.os.SystemClock.elapsedRealtime()
+                val art = s.optString("artwork")
+                if (art.isNotEmpty()) {
+                    artworkUrl = art
+                    loadArtwork(art)
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            // Botones del auto, de los audífonos o del reloj con el servicio cerrado: Android los manda
+            // aquí (antes se perdían y el auto no podía dar play, siguiente ni anterior)
+            Intent.ACTION_MEDIA_BUTTON -> {
+                update()
+                runCatching { androidx.media.session.MediaButtonReceiver.handleIntent(session, intent) }
+                return START_NOT_STICKY
+            }
             // Con respaldo: si la página no responde o no suena, se recupera sola (ver MainActivity.play)
             ACTION_PLAY -> {
                 // El botón cambia al instante y el teléfono no se duerme mientras arranca
@@ -306,7 +332,15 @@ class PlaybackService : Service() {
         if (NativeResume.active) NativeResume.pause() else MainActivity.sendAction("pause")
     }
     private fun doNext() {
-        // Reproductor del teléfono: lo hace la página (sabe la cola, la radio…); si está dormida, aquí
+        // Reproductor del teléfono con la app escondida (auto, audífonos, widget, notificación): la
+        // toca él al instante con la lista que le dejó la página (la página dormida respondía pero
+        // tardaba o no cambiaba nada); la página se pone al día al despertar
+        if (NativePlayer.hasItem() && !MainActivity.isShown()) {
+            if (NativePlayer.next()) return
+            val c = applicationContext
+            return MainActivity.actionOr("next", 800) { if (!NativePlayer.startSaved(c, skip = true)) MainActivity.sendAction("next") }
+        }
+        // App a la vista: lo hace la página (sabe la cola, la radio…)
         if (NativePlayer.hasItem()) return MainActivity.actionOr("next", 800) { NativePlayer.next() }
         if (NativeResume.active && NativeResume.next()) return
         if (NativeResume.active) NativeResume.stop()
@@ -325,8 +359,21 @@ class PlaybackService : Service() {
         MainActivity.sendAction("next")
     }
     private fun doPrev() {
+        if (NativePlayer.hasItem() && !MainActivity.isShown() && NativePlayer.canPrev()) {
+            NativePlayer.prev()
+            return
+        }
         if (NativePlayer.hasItem()) return MainActivity.actionOr("prev", 800) { NativePlayer.prev() }
-        if (NativeResume.active) NativeResume.prev() else MainActivity.sendAction("prev")
+        if (NativeResume.active) {
+            NativeResume.prev()
+            return
+        }
+        // Nada cargado (app cerrada o dormida): suena lo último desde el teléfono
+        if (NativePlayer.enabled(applicationContext) && !MainActivity.isShown()) {
+            val c = applicationContext
+            return MainActivity.actionOr("prev", 800) { if (!NativePlayer.startSaved(c)) MainActivity.sendAction("prev") }
+        }
+        MainActivity.sendAction("prev")
     }
 
     /** ♥ al momento (sin esperar a la web) y la web guarda o quita la canción */
