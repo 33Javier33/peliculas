@@ -83,7 +83,10 @@ function shuffle<T>(a: T[]): T[] {
   return r
 }
 
-export default function ShortsClient() {
+/** Canal abierto al tocar el @ de un Short: sus Shorts, empezando por el que se veía */
+type ChannelView = { id?: string; name: string; first: Short }
+
+export default function ShortsClient({ channel, onClose }: { channel?: ChannelView; onClose?: () => void } = {}) {
   const router = useRouter()
   const params = useSearchParams()
   const music = useAppFlavor() === 'music'
@@ -97,6 +100,25 @@ export default function ShortsClient() {
   const [liked, setLiked] = useState<Set<string>>(new Set())
   const [autoNext, setAutoNext] = useState(true)
   const [autoHint, setAutoHint] = useState<string | null>(null)
+  // Shorts de un canal (encima de estos; «atrás» vuelve aquí, al mismo Short)
+  const [channelView, setChannelView] = useState<ChannelView | null>(null)
+  const openChannel = (s: Short) => {
+    if (channel || !s.channel) return
+    try {
+      history.pushState({ ...(history.state || {}), shortsChannel: 1 }, '')
+    } catch {}
+    setChannelView({ id: s.channelId, name: s.channel, first: s })
+  }
+  useEffect(() => {
+    if (channel) return
+    const pop = () => setChannelView(null)
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [channel])
+  const closeChannel = () => {
+    if ((history.state as { shortsChannel?: number } | null)?.shortsChannel) history.back()
+    else setChannelView(null)
+  }
   useEffect(() => {
     try {
       setAutoNext(localStorage.getItem(AUTO_KEY) !== '0')
@@ -120,6 +142,10 @@ export default function ShortsClient() {
   // Temas: tus artistas mezclados con temas generales
   useEffect(() => {
     setLiked(readSet(LIKED_KEY))
+    if (channel) {
+      seeds.current = [{ q: '' }]
+      return
+    }
     const mine = myArtists()
     const general = shuffle(music ? GENERAL_MUSIC : GENERAL_MEDIA)
     // De tu país (p. ej. Chile): humor y lo viral de allá, mezclado con lo demás
@@ -130,7 +156,7 @@ export default function ShortsClient() {
     // Más de tus artistas en PulsoMusic; en PulsoMedia, más temas generales
     for (let i = 0; i < pool.length; i++) mixed.push(pool[i])
     seeds.current = Array.from(new Set(mixed)).map((q) => ({ q }))
-  }, [music])
+  }, [music, channel])
 
   const loadMore = useCallback(async () => {
     if (busy.current || !seeds.current.length) return
@@ -144,7 +170,10 @@ export default function ShortsClient() {
       const s = seeds.current[seedAt.current++ % seeds.current.length]
       if (s.done) continue
       const rg = userRegion()
-      const u = `/api/shorts?q=${encodeURIComponent(s.q)}${s.next ? `&next=${encodeURIComponent(s.next)}` : ''}${rg ? `&region=${rg}` : ''}`
+      const more = s.next ? `&next=${encodeURIComponent(s.next)}` : ''
+      const u = channel
+        ? `/api/shorts?channel=${encodeURIComponent(channel.id || '')}&name=${encodeURIComponent(channel.name)}${more}`
+        : `/api/shorts?q=${encodeURIComponent(s.q)}${more}${rg ? `&region=${rg}` : ''}`
       const d = await fetch(u)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null) as { items?: Short[]; next?: string } | null
@@ -152,29 +181,33 @@ export default function ShortsClient() {
       s.next = d.next
       if (!d.next) s.done = true
       const fresh = (d.items ?? []).filter((x) => !have.current.has(x.id) && !hidden.has(x.id))
-      // Los ya vistos van al final (se muestran solo si no hay otros)
-      fresh.sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)))
-      for (const x of fresh.slice(0, 6)) {
+      // Los ya vistos van al final (se muestran solo si no hay otros); los de un canal, en su orden
+      if (!channel) fresh.sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)))
+      for (const x of channel ? fresh : fresh.slice(0, 6)) {
         have.current.add(x.id)
         got.push(x)
       }
     }
     busy.current = false
     setLoading(false)
-    if (got.length) setList((l) => [...l, ...shuffle(got)])
+    if (got.length) setList((l) => [...l, ...(channel ? got : shuffle(got))])
     else setFailed((f) => f || have.current.size === 0)
-  }, [])
+  }, [channel])
 
   // Primera carga (con el Short compartido primero, si vino en el enlace)
   useEffect(() => {
-    const v = params?.get('v')
+    if (channel) {
+      have.current.add(channel.first.id)
+      setList([channel.first])
+    }
+    const v = channel ? null : params?.get('v')
     if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) {
       have.current.add(v)
       fetch(`/api/youtube/details?ids=${v}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: { id: string; snippet?: { title?: string; channelTitle?: string } }[] } | null) => {
+        .then((d: { items?: { id: string; snippet?: { title?: string; channelTitle?: string; channelId?: string } }[] } | null) => {
           const it = d?.items?.[0]
-          setList((l) => [{ id: v, title: it?.snippet?.title || '', channel: it?.snippet?.channelTitle || '', thumbnail: `https://i.ytimg.com/vi/${v}/oar2.jpg`, seconds: 0 }, ...l])
+          setList((l) => [{ id: v, title: it?.snippet?.title || '', channel: it?.snippet?.channelTitle || '', channelId: it?.snippet?.channelId, thumbnail: `https://i.ytimg.com/vi/${v}/oar2.jpg`, seconds: 0 }, ...l])
         })
         .catch(() => setList((l) => [{ id: v, title: '', channel: '', thumbnail: `https://i.ytimg.com/vi/${v}/oar2.jpg`, seconds: 0 }, ...l]))
     }
@@ -187,9 +220,10 @@ export default function ShortsClient() {
   useEffect(() => {
     const st = useMusicStore.getState()
     if (st.isPlaying) st.setIsPlaying(false)
+    if (channel) return
     document.documentElement.setAttribute('data-shorts', '')
     return () => document.documentElement.removeAttribute('data-shorts')
-  }, [])
+  }, [channel])
   // Si la música vuelve a sonar (play en la notificación), el Short se pausa
   const [musicOn, setMusicOn] = useState(false)
   useEffect(() => useMusicStore.subscribe((s) => setMusicOn(s.isPlaying)), [])
@@ -250,19 +284,28 @@ export default function ShortsClient() {
   const native = useMemo(() => (typeof window !== 'undefined' ? getNative()?.audioBase?.() || null : null), [])
 
   return (
-    <div className="fixed inset-x-0 top-0 bottom-14 sm:bottom-0 z-[84] bg-black">
+    <div className={`fixed inset-x-0 top-0 bottom-14 sm:bottom-0 ${channel ? 'z-[100]' : 'z-[84]'} bg-black`}>
       <div ref={scroller} className="h-full overflow-y-scroll snap-y snap-mandatory [scrollbar-width:none] overscroll-contain">
         {list.map((s, i) => (
           <section key={s.id} className="relative h-full w-full snap-start snap-always flex items-center justify-center overflow-hidden">
             {Math.abs(i - active) <= 1 ? (
-              <ShortPlayer short={s} active={i === active && !musicOn && !comments} native={native} muted={muted} loop={!autoNext} onEnded={() => goNext(i)} />
+              <ShortPlayer short={s} active={i === active && !musicOn && !comments && !channelView} native={native} muted={muted} loop={!autoNext} onEnded={() => goNext(i)} />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={s.thumbnail} onError={thumbFallback} alt="" className="absolute inset-0 w-full h-full object-cover opacity-60" loading="lazy" />
             )}
             {/* Abajo: canal y título */}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 pb-5 pt-24 px-4 pr-20 bg-gradient-to-t from-black/80 via-black/30 to-transparent">
-              <p className="text-white font-bold text-[15px] drop-shadow">@{s.channel.replace(/\s+/g, '')}</p>
+              {s.channel ? (
+                <button
+                  onClick={() => openChannel(s)}
+                  disabled={!!channel}
+                  className="pointer-events-auto -mx-1 px-1 py-1 text-left text-white font-bold text-[15px] drop-shadow active:opacity-70 disabled:active:opacity-100"
+                  aria-label={channel ? `Canal ${s.channel}` : `Ver los Shorts del canal ${s.channel}`}
+                >
+                  @{s.channel.replace(/\s+/g, '')}
+                </button>
+              ) : null}
               <p className="mt-1 text-white/95 text-sm leading-snug line-clamp-2 drop-shadow">{s.title}</p>
               {s.views ? <p className="mt-1 text-white/70 text-xs">{compactNum(s.views)} vistas</p> : null}
             </div>
@@ -308,10 +351,17 @@ export default function ShortsClient() {
 
       {/* Arriba: volver, título y sonido */}
       <div className="absolute top-0 inset-x-0 pt-[max(env(safe-area-inset-top),10px)] px-2 flex items-center gap-1 bg-gradient-to-b from-black/60 to-transparent pb-6 pointer-events-none">
-        <button onClick={() => (history.length > 1 ? router.back() : router.push(music ? '/music' : '/'))} className="pointer-events-auto w-11 h-11 flex items-center justify-center text-white" aria-label="Volver">
+        <button onClick={() => (onClose ? onClose() : history.length > 1 ? router.back() : router.push(music ? '/music' : '/'))} className="pointer-events-auto w-11 h-11 flex items-center justify-center text-white" aria-label="Volver">
           <ArrowLeft className="w-6 h-6" />
         </button>
-        <h1 className="flex-1 text-white text-xl font-black font-display">Shorts</h1>
+        {channel ? (
+          <div className="flex-1 min-w-0">
+            <h1 className="text-white text-lg font-black font-display truncate">@{channel.name.replace(/\s+/g, '')}</h1>
+            <p className="text-white/70 text-xs -mt-0.5">Shorts del canal</p>
+          </div>
+        ) : (
+          <h1 className="flex-1 text-white text-xl font-black font-display">Shorts</h1>
+        )}
         <button onClick={toggleAuto} className="pointer-events-auto h-11 px-2 flex items-center gap-1 text-white" aria-label={autoNext ? 'Pasa solo al siguiente: tocar para repetir cada Short' : 'Se repite: tocar para pasar solo al siguiente'} aria-pressed={autoNext}>
           {autoNext ? <ChevronsDown className="w-6 h-6" /> : <Repeat1 className="w-6 h-6" />}
           <span className="text-xs font-semibold">{autoNext ? 'Siguiente' : 'Repetir'}</span>
@@ -329,6 +379,7 @@ export default function ShortsClient() {
           <CommentsSheet item={comments.id} ytId={comments.id} title={comments.title} artist={comments.channel} thumbnail={comments.thumbnail} isPlaying={false} onTogglePlay={() => setComments(null)} onClose={() => setComments(null)} />
         </div>
       )}
+      {channelView && <ShortsClient channel={channelView} onClose={closeChannel} />}
       {menu && (
         <div className="fixed inset-0 z-[130] flex items-end justify-center" role="dialog" aria-modal="true" aria-label="Opciones del Short">
           <button className="absolute inset-0 bg-black/60" onClick={() => setMenu(null)} aria-label="Cerrar" />

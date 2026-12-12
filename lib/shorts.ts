@@ -11,6 +11,8 @@ export interface Short {
   id: string
   title: string
   channel: string
+  /** Id del canal (para ver sus Shorts); con el respaldo no viene y se busca por el nombre */
+  channelId?: string
   thumbnail: string
   seconds: number
   views?: number
@@ -67,7 +69,33 @@ export async function getShorts(q: string, next?: string, region = 'CL'): Promis
   }
 }
 
-async function apiShorts(key: string, q: string, next: string | undefined, region: string): Promise<ShortsPage> {
+/**
+ * Los Shorts de un canal (al tocar el @ de un Short): con su id por la API oficial, lo más nuevo
+ * primero; sin cuota, por el nombre en las instancias públicas (solo los de ese mismo canal).
+ */
+export async function getChannelShorts(channelId: string, name: string, next?: string): Promise<ShortsPage> {
+  const key = process.env.YOUTUBE_API_KEY
+  const pub = next?.match(/^pub:(\d+)$/)
+  if (key && channelId && !pub && !isQuotaBlocked()) {
+    try {
+      return await apiShorts(key, '', next, '', channelId)
+    } catch {
+      // cuota o error: respaldo
+    }
+  }
+  if (!name) return { items: [] }
+  const page = pub ? Number(pub[1]) : 1
+  const same = (a: string) => a.replace(/\s+/g, '').toLowerCase() === name.replace(/\s+/g, '').toLowerCase()
+  const found = await publicSearch(`${name} #shorts`, page).catch(() => [])
+  return {
+    items: found
+      .filter((v) => same(decodeEntities(v.author)) && (v.lengthSeconds ?? 0) > 0 && (v.lengthSeconds ?? 0) <= MAX_SECONDS)
+      .map((v) => ({ id: v.id, title: decodeEntities(v.title), channel: decodeEntities(v.author), channelId: channelId || undefined, thumbnail: `https://i.ytimg.com/vi/${v.id}/oar2.jpg`, seconds: v.lengthSeconds ?? 0, views: v.views })),
+    next: found.length && page < 4 ? `pub:${page + 1}` : undefined,
+  }
+}
+
+async function apiShorts(key: string, q: string, next: string | undefined, region: string, channelId?: string): Promise<ShortsPage> {
   const u = new URL(`${API}/search`)
   u.searchParams.set('key', key)
   u.searchParams.set('part', 'snippet')
@@ -75,10 +103,16 @@ async function apiShorts(key: string, q: string, next: string | undefined, regio
   u.searchParams.set('videoDuration', 'short')
   u.searchParams.set('videoEmbeddable', 'true')
   u.searchParams.set('maxResults', '25')
-  u.searchParams.set('regionCode', region)
-  u.searchParams.set('relevanceLanguage', 'es')
-  u.searchParams.set('q', `${q || 'en español'} #shorts`.trim())
-  if (!q) {
+  if (channelId) {
+    // Un canal: todo lo corto que subió, lo más nuevo primero
+    u.searchParams.set('channelId', channelId)
+    u.searchParams.set('order', 'date')
+  } else {
+    u.searchParams.set('regionCode', region)
+    u.searchParams.set('relevanceLanguage', 'es')
+    u.searchParams.set('q', `${q || 'en español'} #shorts`.trim())
+  }
+  if (!q && !channelId) {
     // Sin tema: lo más visto de las últimas 3 semanas en español (antes era lo más visto del mundo
     // con #shorts: casi todo de India)
     u.searchParams.set('order', 'viewCount')
@@ -92,7 +126,7 @@ async function apiShorts(key: string, q: string, next: string | undefined, regio
     noteYouTubeError(r.status, msg)
     throw new Error(msg)
   }
-  const d = (await r.json()) as { items?: { id: { videoId: string }; snippet: { title: string; channelTitle: string; publishedAt: string } }[]; nextPageToken?: string }
+  const d = (await r.json()) as { items?: { id: { videoId: string }; snippet: { title: string; channelTitle: string; channelId?: string; publishedAt: string } }[]; nextPageToken?: string }
   const items = (d.items ?? []).filter((i) => i.id?.videoId)
   if (!items.length) return { items: [], next: undefined }
   const v = new URL(`${API}/videos`)
@@ -111,6 +145,7 @@ async function apiShorts(key: string, q: string, next: string | undefined, regio
           id: i.id.videoId,
           title: decodeEntities(i.snippet.title),
           channel: decodeEntities(i.snippet.channelTitle),
+          channelId: i.snippet.channelId,
           thumbnail: `https://i.ytimg.com/vi/${i.id.videoId}/oar2.jpg`,
           seconds: isoSeconds(x?.contentDetails?.duration),
           views: x?.statistics?.viewCount ? Number(x.statistics.viewCount) : undefined,
@@ -118,7 +153,7 @@ async function apiShorts(key: string, q: string, next: string | undefined, regio
           publishedAt: i.snippet.publishedAt,
         }
       })
-      .filter((s) => s.seconds > 0 && s.seconds <= MAX_SECONDS && !isForeignShort(s.title, s.channel)),
+      .filter((s) => s.seconds > 0 && s.seconds <= MAX_SECONDS && (channelId ? true : !isForeignShort(s.title, s.channel))),
     next: d.nextPageToken,
   }
 }
