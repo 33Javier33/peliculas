@@ -1698,6 +1698,11 @@ export default function MusicPlayerBar() {
     const onRouteChange = (force = false) => {
       void force
       clearTimeout(timer)
+      // Con el reproductor del teléfono, el cambio de salida (audífonos, Bluetooth, parlante) lo
+      // maneja el teléfono solo, sin cortar. Antes, al volver a la app, la página recibía el aviso
+      // de los audífonos conectados mientras estaba afuera, creía el audio trabado y le daba
+      // pausa y play: ese era el micro corte
+      if (nativePlayerOn()) return
       const el0 = playerRef.current as unknown as HTMLMediaElement | null
       const t0 = el0?.currentTime ?? 0
       // Al conectar Bluetooth, Android deja el sonido en silencio un momento mientras se enlaza con
@@ -1753,7 +1758,7 @@ export default function MusicPlayerBar() {
     // detiene un instante y se recupera solo: rearmarlo ahí era el "click")
     let stalledTicks = 0
     const watch = setInterval(() => {
-      if (!eqActiveNowRef.current || !useMusicStore.getState().isPlaying || !equalizerStalled()) {
+      if (nativePlayerOn() || !eqActiveNowRef.current || !useMusicStore.getState().isPlaying || !equalizerStalled()) {
         stalledTicks = 0
         return
       }
