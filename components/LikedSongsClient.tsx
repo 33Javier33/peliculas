@@ -9,6 +9,8 @@ import { useMusicStore } from '@/store/musicStore'
 import { TrackStateOverlay } from '@/components/TrackState'
 import TrackTable from '@/components/TrackTable'
 import { hoverWarm, warmTrack } from '@/lib/warm'
+import { isNativeApp, nativePrefetchLater, nativeReadyIds } from '@/lib/native'
+import { ytIdOf } from '@/lib/pip'
 import { songArtist } from '@/lib/library-radio'
 import { withoutBlocked, isArtistBlocked, useBlockedVersion } from '@/store/blockStore'
 import { smartShuffle, fisherYates } from '@/lib/smart-shuffle'
@@ -31,9 +33,29 @@ export default function LikedSongsClient() {
   // soltar, suena esa misma: se gana ese tiempo)
   const pick = useRef(-1)
   const pickRandom = () => {
-    pick.current = Math.floor(Math.random() * list.length)
+    // Se empieza por una que el teléfono ya tiene guardada (suena al instante, sin buscarla en
+    // YouTube); si no hay ninguna, cualquiera
+    const ids = list.map((t) => ytIdOf(t))
+    const ready = nativeReadyIds(ids.filter((x): x is string => !!x))
+    const ok = ids.map((id, i) => (id && ready.has(id) ? i : -1)).filter((i) => i >= 0)
+    pick.current = ok.length ? ok[Math.floor(Math.random() * ok.length)] : Math.floor(Math.random() * list.length)
     if (list[pick.current]) warmTrack(list[pick.current])
   }
+  // Al abrir Tus me gusta, el teléfono va guardando en segundo plano el comienzo de algunas (de a
+  // poco, con Wi-Fi): con el tiempo todas empiezan al instante, también en aleatorio
+  useEffect(() => {
+    if (!mounted || !list.length || !isNativeApp()) return
+    const c = (navigator as unknown as { connection?: { saveData?: boolean; type?: string; effectiveType?: string } }).connection
+    if (c?.saveData || c?.type === 'cellular' || c?.effectiveType === '2g' || c?.effectiveType === '3g') return
+    const t = setTimeout(() => {
+      const ids = list.map((x) => ytIdOf(x)).filter((x): x is string => !!x)
+      const ready = nativeReadyIds(ids)
+      fisherYates(ids.filter((id) => !ready.has(id)))
+        .slice(0, 8)
+        .forEach((id) => nativePrefetchLater(id))
+    }, 4000)
+    return () => clearTimeout(t)
+  }, [mounted, list])
   const playAt = (i: number, shuffle = false) => {
     const st = useMusicStore.getState()
     if (shuffle !== st.shuffle) st.toggleShuffle()

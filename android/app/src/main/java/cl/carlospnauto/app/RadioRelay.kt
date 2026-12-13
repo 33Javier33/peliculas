@@ -70,6 +70,14 @@ object RadioRelay {
     }
 
     /** Deja lista la conexión (al tocar una emisora, o con la radio en la barra al abrir la app) */
+    /**
+     * Empieza una canción: las emisoras que nadie escucha se sueltan ya (antes seguían bajando 3 min
+     * y le quitaban conexión a la canción que se quería escuchar)
+     */
+    fun releaseUnused() {
+        sessions.values.filter { it.readers == 0 }.forEach { it.stop() }
+    }
+
     fun warm(url: String) {
         if (!url.startsWith("http://") && !url.startsWith("https://")) return
         session(url).touch()

@@ -188,3 +188,15 @@ export function applyNativeEq(state: { on: boolean; gains: number[]; leveler: bo
     return 'unsupported'
   }
 }
+
+/** De estas canciones (id de YouTube), las que el teléfono ya tiene listas para sonar al instante */
+export function nativeReadyIds(ids: string[]): Set<string> {
+  const n = getNative() as (CPNNativeBridge & { readyIds?(json: string): string }) | null
+  if (!n?.readyIds || !ids.length) return new Set()
+  try {
+    const r = JSON.parse(n.readyIds(JSON.stringify(ids)))
+    return new Set(Array.isArray(r) ? r.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}

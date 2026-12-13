@@ -45,6 +45,10 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface
     fun audioWorking(id: String): Boolean = AudioServer.isWorking(id)
 
+    /** De una lista (JSON), las canciones que ya tienen su comienzo guardado: empiezan al instante */
+    @JavascriptInterface
+    fun readyIds(json: String): String = AudioServer.readyIds(json)
+
     /** Menú "Compartir" de Android (WhatsApp, Telegram, correo…) con un texto y su enlace */
     @JavascriptInterface
     fun share(text: String) {

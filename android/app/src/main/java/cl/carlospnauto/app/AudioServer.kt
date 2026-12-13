@@ -49,7 +49,7 @@ object AudioServer {
     // (sirven unas horas) y el comienzo de las canciones (~25 s; las últimas 30, ~15 MB en caché).
     private const val RESOLVED_FILE = "yt-resolved.json"
     private const val HEADS_DIR = "heads"
-    private const val MAX_DISK_HEADS = 30
+    private const val MAX_DISK_HEADS = 400
 
     private fun headsDir(): java.io.File? = appContext?.let { java.io.File(it.cacheDir, HEADS_DIR).apply { mkdirs() } }
 
@@ -86,8 +86,14 @@ object AudioServer {
         }.start()
     }
 
-    // Un comienzo vale lo mismo que la dirección de su audio (después YouTube puede dar otra versión)
+    // Imagen de video preparada: vale lo mismo que la dirección de su video
     private const val HEAD_TTL = 3L * 60 * 60 * 1000
+
+    // Comienzo de una canción: se guarda 2 semanas. El audio no cambia; solo la dirección para
+    // seguir, que se busca mientras ya suena el comienzo (si YouTube entrega otra versión del
+    // archivo, se nota por su tamaño y se descarta). Antes vencía a las 3 h: al otro día cada
+    // canción de «Tus me gusta» se buscaba de cero (hasta 30 s sin sonar)
+    private const val AUDIO_TTL = 14L * 24 * 60 * 60 * 1000
 
     // Archivo del comienzo: [hora (8)][total (8)][largo del tipo (4)][tipo][bytes]
     private fun saveHead(key: String, h: Head) {
@@ -102,13 +108,52 @@ object AudioServer {
                 out.write(m)
                 out.write(h.bytes)
             }
-            // Las más recientes: hasta 30 y hasta ~150 MB (las canciones enteras ocupan más)
+            // Las más recientes: hasta 400 y hasta ~150 MB. Solo las 3 últimas se guardan enteras;
+            // las demás quedan con su comienzo (~30 s, ½ MB): así caben cientos y empiezan al instante
             var used = 0L
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.forEachIndexed { i, f ->
+                if (i >= 3 && f.length() > HEAD_BYTES + 4096) trimHead(f)
                 used += f.length()
                 if (i >= MAX_DISK_HEADS || used > 150L * 1024 * 1024) f.delete()
             }
         }
+    }
+
+    /** Deja solo el comienzo de una canción guardada entera (conserva su fecha) */
+    private fun trimHead(f: java.io.File) {
+        runCatching {
+            val mod = f.lastModified()
+            java.io.RandomAccessFile(f, "rw").use { raf ->
+                raf.seek(16)
+                val ml = raf.readInt()
+                raf.setLength(20L + ml + HEAD_BYTES)
+            }
+            f.setLastModified(mod)
+        }
+    }
+
+    /** Descarta el comienzo guardado (YouTube entrega otra versión del archivo) */
+    fun dropHead(key: String) {
+        heads.remove(key)
+        headsDir()?.let { java.io.File(it, key.hashCode().toUInt().toString(16) + ".h").delete() }
+    }
+
+    /** ¿Tiene su comienzo listo? (sin leerlo: para elegir con qué empezar el aleatorio) */
+    private fun hasHead(key: String): Boolean {
+        heads[key]?.let { if (System.currentTimeMillis() - it.at < AUDIO_TTL) return true }
+        val f = headsDir()?.let { java.io.File(it, key.hashCode().toUInt().toString(16) + ".h") } ?: return false
+        return f.exists() && System.currentTimeMillis() - f.lastModified() < AUDIO_TTL
+    }
+
+    /** De una lista de canciones, las que ya tienen su comienzo listo (JSON) */
+    fun readyIds(json: String): String {
+        val ids = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return "[]"
+        val out = org.json.JSONArray()
+        for (i in 0 until minOf(ids.length(), 3000)) {
+            val id = ids.optString(i)
+            if (Regex("^[A-Za-z0-9_-]{11}$").matches(id) && hasHead(id)) out.put(id)
+        }
+        return out.toString()
     }
 
     private fun diskHead(key: String): Head? {
@@ -118,7 +163,7 @@ object AudioServer {
         return runCatching {
             java.io.DataInputStream(java.io.BufferedInputStream(java.io.FileInputStream(f))).use { inp ->
                 val at = inp.readLong()
-                if (System.currentTimeMillis() - at > HEAD_TTL) {
+                if (System.currentTimeMillis() - at > AUDIO_TTL) {
                     f.delete()
                     return@runCatching null
                 }
@@ -135,7 +180,7 @@ object AudioServer {
     private fun headOf(key: String): Head? {
         val mem = heads[key]
         if (mem != null) {
-            if (System.currentTimeMillis() - mem.at < HEAD_TTL) return mem
+            if (System.currentTimeMillis() - mem.at < AUDIO_TTL) return mem
             heads.remove(key)
         }
         return diskHead(key)
@@ -695,7 +740,7 @@ object AudioServer {
     private val working = ConcurrentHashMap<String, Long>()
     fun isWorking(id: String): Boolean = working[id]?.let { System.currentTimeMillis() - it < 45_000 } == true
 
-    private fun fresh(key: String): Boolean = headOf(key) != null
+    private fun fresh(key: String): Boolean = hasHead(key)
 
     /** ¿Ya está entera (o hasta el tope)? La que sigue se completa aunque ya tuviera su comienzo */
     private fun complete(key: String): Boolean = headOf(key)?.let { h -> h.total > 0 && h.bytes.size >= minOf(h.total, FULL_MAX) } ?: false
@@ -844,6 +889,13 @@ object AudioServer {
                     }
                 }.getOrNull() ?: continue
                 val code = runCatching { c.responseCode }.getOrDefault(-1)
+                // Otra versión del archivo (otro tamaño): lo guardado no le calza, se descarta
+                val got = if (code == 206) c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() else null
+                if (got != null && got != total) {
+                    c.disconnect()
+                    AudioServer.dropHead(id)
+                    throw java.io.IOException("cambió el audio")
+                }
                 if (code == 200 || code == 206) {
                     conn = c
                     inner = c.inputStream
@@ -966,6 +1018,7 @@ object AudioServer {
         if (plainAudio) {
             foreground.incrementAndGet()
             working[id] = System.currentTimeMillis()
+            if (start == 0L) runCatching { RadioRelay.releaseUnused() }
         }
         try {
             return streamNet(id, start, reqEnd, rangeHeader, retry, background, video, watch, castPart)
