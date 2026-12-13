@@ -377,10 +377,18 @@ class MainActivity : AppCompatActivity() {
         if (isInPictureInPictureMode) web.evaluateJavascript("window.__cpnPip && window.__cpnPip(false)", null)
     }
 
+    // Los toques de la persona (lo que pide la página justo al abrir la app sin que nadie toque la
+    // pantalla son órdenes viejas: ver NativePlayer.justOpened)
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) touchAt = android.os.SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onStart() {
         super.onStart()
         shown = true
         shownNow = true
+        shownAt = android.os.SystemClock.elapsedRealtime()
         // Sonaba con el reproductor del teléfono (play de la notificación): la página sigue desde ahí
         NativeResume.handOver()
         if (isInPictureInPictureMode) web.evaluateJavascript("window.__cpnPip && window.__cpnPip(true)", null)
@@ -555,6 +563,10 @@ class MainActivity : AppCompatActivity() {
         /** ¿La app está a la vista? */
         @Volatile var shownNow = false
         fun isShown() = shownNow
+
+        /** Cuándo se abrió (volvió a la vista) la app y cuándo la tocó la persona por última vez */
+        @Volatile var shownAt = 0L
+        @Volatile var touchAt = 0L
 
         /** Ejecuta código en la página y entrega lo que respondió (null si no hay página) */
         fun evalOnPage(js: String, done: (String?) -> Unit) {

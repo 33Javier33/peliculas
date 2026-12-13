@@ -282,6 +282,34 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   // Hasta cuándo se protege lo adoptado al armarse la página (ver más abajo)
   let adoptUntil = 0
 
+  // ===== El teléfono manda al volver a la app =====
+  // Con la app en segundo plano la música la lleva el teléfono (avanza canciones, pausa por otra app,
+  // play desde la notificación). Al volver, la página despierta con datos viejos y órdenes pendientes
+  // (una pausa en cola, «canción nueva → al segundo 0», recargar el audio): eso era el micro corte y
+  // la canción que volvía al principio. Mientras está escondida y hasta 6 s después de volver, nada
+  // de la página pausa, recarga ni mueve el segundo de lo que suena en el teléfono, salvo que la
+  // persona toque la pantalla
+  let wakeUntil = 0
+  let lastTickAt = performance.now()
+  let gestureAt = 0
+  const onGesture = () => {
+    gestureAt = performance.now()
+  }
+  window.addEventListener('pointerdown', onGesture, true)
+  window.addEventListener('keydown', onGesture, true)
+  const byUser = () => performance.now() - gestureAt < 1500
+  const asleep = () => document.visibilityState === 'hidden' || performance.now() < wakeUntil
+  /** El teléfono suena y la página no debe tocarlo (escondida o recién vuelta, sin toque de la persona) */
+  const phoneInCharge = () => {
+    if (!phone || byUser() || !asleep()) return false
+    const s = performance.now() - stAt > 300 ? poll() : st
+    // (solo si suena bien: cargando o trabado, la página sí puede recuperarlo)
+    return !!s && s.pw && s.state === 3
+  }
+  const wake = () => {
+    wakeUntil = performance.now() + 6000
+  }
+
   const fire = (type: string) => el.dispatchEvent(new Event(type))
 
   const poll = () => {
@@ -326,7 +354,12 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     if (!isPhoneSrc(src)) return toWeb(src)
     // Recién adoptado lo que sonaba: una dirección que no es la de la canción actual de la lista es
     // vieja (la página aún no se puso al día): no se carga (sería un corte)
-    if (performance.now() < adoptUntil && phone && fsrc && noQuery(src) !== noQuery(fsrc)) {
+    // Lo mismo al volver a la app: la dirección que ya suena en el teléfono no se vuelve a cargar
+    if (phoneInCharge() && st?.src && noQuery(st.src) === noQuery(src)) {
+      fsrc = st.src
+      return
+    }
+    if ((performance.now() < adoptUntil || phoneInCharge()) && phone && fsrc && noQuery(src) !== noQuery(fsrc)) {
       const s = useMusicStore.getState()
       const c = s.queue[s.currentIndex]
       const cs = c ? srcFor(c) : null
@@ -411,6 +444,13 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       // Recién adoptado: la página quiere «retomar» el segundo que tenía guardado (viejo); el
       // teléfono ya va donde corresponde y no se mueve
       if (performance.now() < adoptUntil - 5000 && Math.abs(t - posNow()) > 1) return
+      // Escondida o recién vuelta: el segundo lo lleva el teléfono (la página lo tenía viejo o
+      // quería empezar «la canción nueva» desde 0). Sí: repetir una canción que terminó
+      if (phoneInCharge() && Math.abs(t - posNow()) >= 0.3) {
+        const d = st && st.dur > 0 ? st.dur / 1000 : 0
+        const repeat = t < 1 && d > 0 && posNow() > d - 3
+        if (!repeat) return
+      }
       try {
         n.npSeek(Math.round(t * 1000))
       } catch {}
@@ -485,6 +525,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     configurable: true,
     value() {
       if (!phone) return origLoad.call(el)
+      // Escondida o recién vuelta: el teléfono suena bien, no se recarga nada (era un corte)
+      if (phoneInCharge()) return
       // Como en HTML: recargar deja en pausa (si en seguida piden play, el teléfono no se corta)
       if (!paused) {
         paused = true
@@ -525,12 +567,19 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       // La página ya estaba en pausa y el teléfono empezó a sonar por su cuenta (play del widget, la
       // notificación, el auto o los audífonos) sin que la página se enterara aún: esta pausa es vieja
       // (cortaba el sonido un instante al despertar). Se deja sonando y la página se pone al día
-      if (!was && lastPlay >= 0) {
+      if (lastPlay >= 0) {
         const s0 = poll()
-        if (s0 && s0.pw && s0.playGen !== lastPlay) {
+        // (también si la página creía que sonaba: una pausa que quedó en cola mientras otra app
+        // tenía el sonido, y después se dio play en la notificación, es vieja)
+        if (s0 && s0.pw && s0.playGen !== lastPlay && (!was || !byUser())) {
           tick()
           return
         }
+      }
+      // Recién vuelta a la app: una pausa que no pidió la persona no corta lo que suena
+      if (was && performance.now() < wakeUntil && phoneInCharge()) {
+        tick()
+        return
       }
       paused = true
       try {
@@ -564,6 +613,10 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   // ===== Lo que pasa en el teléfono → eventos del elemento =====
   const tick = () => {
     if (!el.isConnected) return stop()
+    // La página estuvo dormida (no corría): recién despierta
+    const nowT = performance.now()
+    if (nowT - lastTickAt > 2000 && document.visibilityState === 'visible') wake()
+    lastTickAt = nowT
     if (!phone) return
     const s = poll()
     if (!s) return
@@ -580,6 +633,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
         if (cur && k >= 0 && k !== store.currentIndex) {
           fsrc = s.src
           readyFired = false
+          // El teléfono pasó solo a otra canción: la página la sigue sin tocar lo que suena
+          wake()
           if (s.itemReason === 'auto' && k === store.currentIndex + 1) {
             // Terminó la anterior: la página sigue su camino de siempre (historial, radio…)
             fire('ended')
@@ -646,14 +701,20 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   }
   let timer = window.setInterval(tick, 250)
   const onVis = () => {
-    // Al volver a la app: se pone al día al instante
-    if (document.visibilityState === 'visible') tick()
+    // Al volver a la app: primero se pone al día con el teléfono (antes que el resto de la página)
+    if (document.visibilityState === 'visible') {
+      wake()
+      tick()
+    }
   }
-  document.addEventListener('visibilitychange', onVis)
+  // (en captura: corre antes que los avisos de la página, que traían órdenes viejas)
+  document.addEventListener('visibilitychange', onVis, true)
   function stop() {
     window.clearInterval(timer)
     timer = 0
-    document.removeEventListener('visibilitychange', onVis)
+    document.removeEventListener('visibilitychange', onVis, true)
+    window.removeEventListener('pointerdown', onGesture, true)
+    window.removeEventListener('keydown', onGesture, true)
   }
   return stop
 }

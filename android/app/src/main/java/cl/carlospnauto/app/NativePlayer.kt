@@ -174,9 +174,16 @@ object NativePlayer {
         }
         val idx = p.currentMediaItemIndex
         // (misma dirección aunque cambie lo que va tras «?»: recargarla era un corte al despertar la página)
-        if (p.mediaItemCount > 0 && noQuery(uriAt(p, idx)) == noQuery(fixPort(src)) && p.playbackState != Player.STATE_IDLE && p.playerError == null) {
+        if (p.mediaItemCount > 0 && noQuery(uriAt(p, idx)) == noQuery(fixPort(src))) {
             // Ya es la que suena (p. ej. pasó sola a ella sin silencio): solo se actualizan sus datos
             if (m != null) cur = m
+            if (p.playbackState != Player.STATE_IDLE && p.playerError == null) return@post
+            // La misma canción con un error de red de por medio: se vuelve a cargar DESDE SU SEGUNDO
+            // (antes partía de 0: la canción volvía al principio al abrir la app)
+            val at = p.currentPosition
+            p.setMediaItem(item(src, id.ifEmpty { p.currentMediaItem?.mediaId.orEmpty() }), at)
+            p.prepare()
+            snap()
             return@post
         }
         if (idx + 1 < p.mediaItemCount && noQuery(uriAt(p, idx + 1)) == noQuery(fixPort(src))) {
@@ -299,8 +306,26 @@ object NativePlayer {
         snap()
     }
 
+    /**
+     * La app recién se abrió (6 s) y la persona no ha tocado la pantalla: lo que pida la página
+     * (pausar, saltar a otro segundo) viene de órdenes viejas que tenía pendientes mientras estaba
+     * dormida. El teléfono, que es el que suena, no se corta ni se mueve.
+     */
+    private fun justOpened(p: ExoPlayer): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - MainActivity.shownAt > 6000) return false
+        if (now - MainActivity.touchAt < 1500) return false
+        return p.playWhenReady && p.playbackState == Player.STATE_READY
+    }
+
     fun pause(reason: String = "page") = main.post {
         val p = exo ?: return@post
+        if (reason == "page" && justOpened(p)) {
+            Log.i(TAG, "Pausa de la página al abrir la app (vieja): se ignora")
+            playGen++
+            snap()
+            return@post
+        }
         // La página dormida, al despertar justo después de un play del teléfono, mandaba una pausa
         // vieja (de antes del play) y en seguida el play: se oía un corte cortito. Se ignora y la
         // página se entera de que suena
@@ -323,6 +348,17 @@ object NativePlayer {
         if (p.playbackState == Player.STATE_READY && kotlin.math.abs(ms - p.currentPosition) < 300) {
             report()
             return@post
+        }
+        // Al abrir la app, sin que nadie toque: el segundo lo lleva el teléfono (la página lo tenía viejo
+        // o quería empezar desde 0). Sí: repetir la canción que terminó
+        if (justOpened(p) && kotlin.math.abs(ms - p.currentPosition) >= 1000) {
+            val d = p.duration
+            val repeat = ms < 1000 && d != C.TIME_UNSET && p.currentPosition > d - 3000
+            if (!repeat) {
+                Log.i(TAG, "Salto de la página al abrir la app (${ms} ms, iba en ${p.currentPosition}): se ignora")
+                report()
+                return@post
+            }
         }
         sSeeking = true
         p.seekTo(ms.coerceAtLeast(0L))
