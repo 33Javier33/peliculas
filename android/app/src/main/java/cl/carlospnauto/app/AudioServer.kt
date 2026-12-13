@@ -606,11 +606,12 @@ object AudioServer {
     }
 
     /** Lee hasta [max] bytes; si la conexión se corta a mitad, devuelve lo que alcanzó a bajar */
-    private fun java.io.InputStream.readUpTo(max: Long): ByteArray {
+    private fun java.io.InputStream.readUpTo(max: Long, stop: () -> Boolean = { false }): ByteArray {
         val out = java.io.ByteArrayOutputStream(minOf(max, 4L * 1024 * 1024).toInt())
         val buf = ByteArray(32 * 1024)
         try {
             while (out.size() < max) {
+                if (stop()) break
                 val n = read(buf, 0, minOf(buf.size.toLong(), max - out.size()).toInt())
                 if (n < 0) break
                 out.write(buf, 0, n)
@@ -689,6 +690,11 @@ object AudioServer {
     // de segundo plano espera (toda la conexión para la que se quiere escuchar)
     private val foreground = java.util.concurrent.atomic.AtomicInteger(0)
 
+    // Canción que se pidió para sonar y el teléfono todavía está buscando (sin error): la página
+    // espera en vez de cambiarla por el audio de internet (más lento) y empezar todo de nuevo
+    private val working = ConcurrentHashMap<String, Long>()
+    fun isWorking(id: String): Boolean = working[id]?.let { System.currentTimeMillis() - it < 45_000 } == true
+
     private fun fresh(key: String): Boolean = headOf(key) != null
 
     /** ¿Ya está entera (o hasta el tope)? La que sigue se completa aunque ya tuviera su comienzo */
@@ -701,25 +707,34 @@ object AudioServer {
         if (ready()) return
         val work = Runnable {
             if (ready()) return@Runnable
-            if (!urgent) {
-                // De una lista que ya no corre: se omite
-                if (wantedGen[id] != listGen) return@Runnable
-                var waited = 0
-                while (foreground.get() > 0 && waited < 20_000) {
-                    Thread.sleep(200)
-                    waited += 200
-                }
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            // Mientras otra canción se pide para sonar ya, se espera: todo el procesador y la
+            // conexión para ella (antes la que sigue se buscaba y bajaba entera, 16 MB, a la vez que
+            // la que se tocó, y esa tardaba hasta 30 s en sonar, sobre todo al abrir la app o al
+            // poner una lista en aleatorio)
+            if (!urgent && wantedGen[id] != listGen) return@Runnable
+            var waited = 0
+            while (foreground.get() > 0 && waited < 20_000) {
+                // Es justo la que se pidió para sonar: de ella se encarga ese pedido
+                if (working.containsKey(id)) return@Runnable
+                Thread.sleep(200)
+                waited += 200
             }
+            if (!urgent && wantedGen[id] != listGen) return@Runnable
+            if (ready()) return@Runnable
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             runCatching {
-                val r = resolve(id, background = !urgent)
+                // Con prioridad baja; si justo esta se pide para sonar, se le sube (resolve)
+                val r = resolve(id, background = true)
                 // La que sigue (urgent): entera, hasta 16 MB (YouTube entrega de a 8 MB por pedido).
                 // El resto de la lista: solo su comienzo (~30 s)
                 val want = if (urgent) FULL_MAX else HEAD_BYTES
                 val out = java.io.ByteArrayOutputStream()
                 var total = -1L
                 var pos = 0L
+                // Se pidió una canción para sonar ya: se deja de bajar esta (se guarda lo que alcanzó)
+                val giveWay = { foreground.get() > 0 }
                 while (pos < want) {
+                    if (giveWay()) break
                     val from = pos
                     val end = minOf(want, pos + CHUNK) - 1
                     val conn = (URL(r.url).openConnection() as HttpURLConnection).apply {
@@ -734,14 +749,12 @@ object AudioServer {
                     }
                     if (total < 0) total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
                         ?: conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-                    val part = conn.inputStream.use { it.readUpTo(end - pos + 1) }
+                    val part = conn.inputStream.use { it.readUpTo(end - pos + 1, giveWay) }
                     conn.disconnect()
                     out.write(part)
                     pos += part.size
                     // Se cortó la señal (llegó menos de lo pedido) o ya está entera
                     if (part.size.toLong() < end - from + 1 || (total in 1..pos)) break
-                    // Mientras tanto se pidió otra canción para sonar ya: la conexión es para ella
-                    if (!urgent && foreground.get() > 0) break
                 }
                 val bytes = out.toByteArray()
                 if (bytes.isNotEmpty()) {
@@ -950,11 +963,17 @@ object AudioServer {
             return serveHead(head, start, reqEnd)
         }
         val plainAudio = !(video || watch || castPart.isNotEmpty() || background)
-        if (plainAudio) foreground.incrementAndGet()
+        if (plainAudio) {
+            foreground.incrementAndGet()
+            working[id] = System.currentTimeMillis()
+        }
         try {
             return streamNet(id, start, reqEnd, rangeHeader, retry, background, video, watch, castPart)
         } finally {
-            if (plainAudio) foreground.decrementAndGet()
+            if (plainAudio) {
+                foreground.decrementAndGet()
+                working.remove(id)
+            }
         }
     }
 

@@ -1,14 +1,14 @@
 'use client'
 
 import SwipeRow from '@/components/SwipeRow'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import { Heart, Play, Shuffle, ArrowLeft, Sparkles, Loader2 } from 'lucide-react'
 import BackButton from '@/components/BackButton'
 import { useMusicStore } from '@/store/musicStore'
 import { TrackStateOverlay } from '@/components/TrackState'
 import TrackTable from '@/components/TrackTable'
-import { hoverWarm } from '@/lib/warm'
+import { hoverWarm, warmTrack } from '@/lib/warm'
 import { songArtist } from '@/lib/library-radio'
 import { withoutBlocked, isArtistBlocked, useBlockedVersion } from '@/store/blockStore'
 import { smartShuffle, fisherYates } from '@/lib/smart-shuffle'
@@ -27,10 +27,19 @@ export default function LikedSongsClient() {
   const blockedVersion = useBlockedVersion()
   // Lo oculto («No me interesa») no se muestra ni suena (sigue guardado: se recupera en Configuración)
   const list = useMemo(() => withoutBlocked([...saved].sort((a, b) => b.savedAt - a.savedAt)), [saved, blockedVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Aleatorio: la canción se elige al apoyar el dedo y el teléfono empieza a buscarla ya (al
+  // soltar, suena esa misma: se gana ese tiempo)
+  const pick = useRef(-1)
+  const pickRandom = () => {
+    pick.current = Math.floor(Math.random() * list.length)
+    if (list[pick.current]) warmTrack(list[pick.current])
+  }
   const playAt = (i: number, shuffle = false) => {
     const st = useMusicStore.getState()
     if (shuffle !== st.shuffle) st.toggleShuffle()
-    st.play(list, shuffle ? Math.floor(Math.random() * list.length) : i)
+    const r = pick.current >= 0 && pick.current < list.length ? pick.current : Math.floor(Math.random() * list.length)
+    pick.current = -1
+    st.play(list, shuffle ? r : i)
   }
   // Mezcla de tus artistas: de cada artista de tus me gusta, sus temas más reproducidos, al azar.
   // Suena apenas llega el primer artista; los demás se van sumando (mezclados) a la cola.
@@ -89,7 +98,7 @@ export default function LikedSongsClient() {
             <button onClick={() => playAt(0)} className="inline-flex items-center gap-2 bg-violet-500 text-white font-bold px-5 py-2.5 rounded-full text-sm">
               <Play className="w-4 h-4 fill-white" /> Reproducir
             </button>
-            <button onClick={() => playAt(0, true)} className="inline-flex items-center gap-2 bg-surface-1 border border-white/10 text-white font-semibold px-4 py-2.5 rounded-full text-sm">
+            <button onPointerDown={pickRandom} onClick={() => playAt(0, true)} className="inline-flex items-center gap-2 bg-surface-1 border border-white/10 text-white font-semibold px-4 py-2.5 rounded-full text-sm">
               <Shuffle className="w-4 h-4" /> Aleatorio
             </button>
             {artists.length > 0 && (

@@ -41,6 +41,10 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface
     fun startInfo(id: String): String = AudioServer.startInfo(id)
 
+    /** ¿El teléfono sigue buscando esta canción para que suene (sin error)? */
+    @JavascriptInterface
+    fun audioWorking(id: String): Boolean = AudioServer.isWorking(id)
+
     /** Menú "Compartir" de Android (WhatsApp, Telegram, correo…) con un texto y su enlace */
     @JavascriptInterface
     fun share(text: String) {

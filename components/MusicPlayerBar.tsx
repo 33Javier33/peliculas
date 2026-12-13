@@ -1509,6 +1509,17 @@ export default function MusicPlayerBar() {
       const frozenMid = !!el && !isLive && !isLocal && el.currentTime > 0.2 && el.readyState < 3
       const limit = isLive ? LIVE_STALL_MS : frozenMid ? 8000 : hqStart ? 8000 : isLocal ? (lastTime <= 0 ? FILE_START_MS : FILE_STALL_MS) : lastTime <= 0 ? startLimit : STALL_MS
       if (Date.now() - lastProgressRef.current < limit) return
+      // El teléfono sigue buscando esta canción (sin error, solo lento): se le espera hasta 40 s.
+      // Antes, a los 12 s se cambiaba al audio de internet y se empezaba todo de nuevo: la
+      // canción tardaba 30 s o más en sonar (aunque el teléfono la tenía lista a los 14 s)
+      if (isNativeSrc && lastTime <= 0 && Date.now() - lastProgressRef.current < 40000) {
+        const cur = useMusicStore.getState().queue[useMusicStore.getState().currentIndex]
+        const wid = cur ? (cur.audioUrl && convertedYtId(cur.audioUrl)) || ytIdOf(cur) : null
+        const n = getNative() as unknown as { audioWorking?(id: string): boolean } | null
+        try {
+          if (wid && n?.audioWorking?.(wid)) return
+        } catch {}
+      }
       // Ya empezó y quedó congelada a mitad (señal débil: la conexión se colgó sin dar error y no
       // queda audio guardado): se reconecta desde el mismo segundo, sin saltar la canción. Antes
       // solo se le volvía a dar play y podía quedar congelada mucho rato
