@@ -66,6 +66,28 @@ export default function MusicFeedClient({ channel }: { channel?: ChannelFeed } =
   const [preloaded, setPreloaded] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
   useSnapSwipe(boxRef)
+  // Lo que elige el dedo manda: mientras deslizas (y unos segundos después) la pantalla no se
+  // mueve sola a otro video, aunque el teléfono aún informe el anterior (antes te devolvía a él)
+  const userAt = useRef(0)
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    const mark = () => {
+      userAt.current = performance.now()
+      autoScrollUntil.current = 0
+    }
+    el.addEventListener('touchstart', mark, { passive: true })
+    el.addEventListener('touchmove', mark, { passive: true })
+    el.addEventListener('touchend', mark, { passive: true })
+    el.addEventListener('wheel', mark, { passive: true })
+    return () => {
+      el.removeEventListener('touchstart', mark)
+      el.removeEventListener('touchmove', mark)
+      el.removeEventListener('touchend', mark)
+      el.removeEventListener('wheel', mark)
+    }
+  }, [])
+  const userRecent = () => performance.now() - userAt.current < 5000
   // Lo que se ve ahora (para pasar su audio a segundo plano)
   const activeRef = useRef(0)
   activeRef.current = active
@@ -85,9 +107,11 @@ export default function MusicFeedClient({ channel }: { channel?: ChannelFeed } =
   const scrollToIndex = useCallback((i: number) => {
     let n = 0
     autoScrollUntil.current = performance.now() + 2500
+    const t0 = performance.now()
     const go = () => {
       const el = boxRef.current
-      if (!el) return
+      // (si la persona ya tocó la pantalla, manda ella)
+      if (!el || userAt.current > t0) return
       const h = el.clientHeight
       if (h > 0) el.scrollTo({ top: i * h })
       if ((h === 0 || Math.round(el.scrollTop / h) !== i) && n++ < 40) requestAnimationFrame(go)
@@ -181,6 +205,11 @@ export default function MusicFeedClient({ channel }: { channel?: ChannelFeed } =
       const i = videos.findIndex((x) => x.id === id)
       const el = boxRef.current
       if (i < 0 || !el) return
+      // Recién deslizaste a otro video: no se vuelve atrás; suena el que elegiste
+      if (userRecent() && i !== activeRef.current) {
+        setRecheck((n) => n + 1)
+        return
+      }
       if (i !== activeRef.current) setActive(i)
       if (smooth) {
         autoScrollUntil.current = performance.now() + 1200
