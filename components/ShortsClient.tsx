@@ -25,7 +25,14 @@ const HIDDEN_KEY = 'cpn-shorts-hidden'
 const LIKED_KEY = 'cpn-shorts-liked'
 // Al terminar: pasar solo al siguiente (por defecto) o repetir el mismo
 const AUTO_KEY = 'cpn-shorts-auto'
-const H = 1280 // alto máximo de la imagen (vertical 720p)
+// Alto máximo de la imagen: 720p vertical con Wi-Fi; con datos móviles (o sin saberlo) 480p, que
+// pesa ~3 veces menos y aparece mucho antes
+const H = (() => {
+  if (typeof navigator === 'undefined') return 1280
+  const c = (navigator as unknown as { connection?: { type?: string; effectiveType?: string; saveData?: boolean } }).connection
+  if (c?.saveData || c?.type === 'cellular' || c?.effectiveType === '2g' || c?.effectiveType === '3g') return 854
+  return c?.type === 'wifi' || c?.type === 'ethernet' ? 1280 : 854
+})()
 
 const readSet = (k: string): Set<string> => {
   try {
@@ -428,6 +435,39 @@ function ShortPlayer({ short, active, native, muted, loop, onEnded }: { short: S
   const [ready, setReady] = useState(false)
   const [pct, setPct] = useState(0)
   const [flash, setFlash] = useState<'play' | 'pause' | null>(null)
+  // Imagen o sonido que no llegan: se piden otra vez (dirección nueva). Si la imagen sigue sin
+  // llegar, el Short suena igual con su miniatura (antes quedaba la ruedita girando para siempre)
+  const [vTry, setVTry] = useState(0)
+  const [aTry, setATry] = useState(0)
+  const [noVideo, setNoVideo] = useState(false)
+  const [sounding, setSounding] = useState(false)
+  useEffect(() => {
+    if (!native || !active || ready || noVideo) return
+    const t1 = setTimeout(() => setVTry((n) => Math.max(n, 1)), 7000)
+    const t2 = setTimeout(() => setNoVideo(true), 16000)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [native, active, ready, noVideo])
+  useEffect(() => {
+    if (!native || !active || sounding || paused) return
+    const t1 = setTimeout(() => setATry((n) => Math.max(n, 1)), 9000)
+    // Sin sonido ni imagen después de 20 s: se pasa al siguiente (no se queda pegado)
+    const t2 = setTimeout(() => {
+      if (!ready) endedRef.current()
+    }, 20000)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [native, active, sounding, paused, ready])
+  // Al cambiar la dirección, se vuelve a dar play si está en pantalla
+  useEffect(() => {
+    if (!native || !active || paused) return
+    audio.current?.play().catch(() => {})
+    video.current?.play().catch(() => {})
+  }, [vTry, aTry]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Solo suena el que está en pantalla
   useEffect(() => {
@@ -524,17 +564,26 @@ function ShortPlayer({ short, active, native, muted, loop, onEnded }: { short: S
       <img src={short.thumbnail} onError={thumbFallback} alt="" className={`absolute inset-0 w-full h-full object-cover transition-opacity ${ready ? 'opacity-0' : 'opacity-100'}`} />
       <video
         ref={video}
-        src={`${native}/cv/${short.id}?h=${H}`}
+        src={`${native}/cv/${short.id}?h=${H}${vTry ? `&r=${vTry}` : ''}`}
         poster={NO_POSTER}
         muted
         playsInline
         loop={loop}
         preload="auto"
         onPlaying={() => setReady(true)}
-        className="absolute inset-0 w-full h-full object-cover"
+        onError={() => (vTry < 1 ? setVTry(1) : setNoVideo(true))}
+        className={`absolute inset-0 w-full h-full object-cover ${noVideo ? 'hidden' : ''}`}
       />
-      <audio ref={audio} src={`${native}/yt/${short.id}`} loop={loop} preload="auto" onEnded={() => active && endedRef.current()} />
-      {!ready && active && (
+      <audio
+        ref={audio}
+        src={`${native}/yt/${short.id}${aTry ? `?r=${aTry}` : ''}`}
+        loop={loop}
+        preload="auto"
+        onPlaying={() => setSounding(true)}
+        onError={() => aTry < 2 && setATry((n) => n + 1)}
+        onEnded={() => active && endedRef.current()}
+      />
+      {!ready && !noVideo && active && (
         <span className="absolute inset-0 flex items-center justify-center">
           <Loader2 className="w-9 h-9 text-white/80 animate-spin" />
         </span>

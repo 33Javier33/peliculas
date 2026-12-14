@@ -267,6 +267,12 @@ object AudioServer {
                 // ?h=480: la imagen para mostrar en el teléfono (más liviana que la de la TV)
                 val h = session.parameters["h"]?.firstOrNull()?.toIntOrNull()
                 val part = if (cm.groupValues[1] == "v" && h != null) "m${h.coerceIn(144, 4320)}" else cm.groupValues[1]
+                // ?r=N: la página la pide otra vez porque no llegó: dirección nueva (la guardada pudo vencer)
+                if (part.startsWith("m") && session.parameters["r"] != null && (session.headers["range"] ?: "bytes=0-").startsWith("bytes=0-")) {
+                    val id = cm.groupValues[2]
+                    pcache.keys.filter { it.startsWith("$id@") }.forEach { pcache.remove(it) }
+                    vheads.keys.filter { it.startsWith("$id@") }.forEach { vheads.remove(it) }
+                }
                 stream(cm.groupValues[2], session.headers["range"], retry = true, castPart = part)
             } catch (e: Exception) {
                 Log.w(TAG, "Sin parte ${cm.groupValues[1]} para ${cm.groupValues[2]}: ${e.message}")
@@ -351,13 +357,29 @@ object AudioServer {
     private val infoCache = ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
     private const val INFO_TTL = 2L * 60 * 60 * 1000
 
+    // Hilo que está sacando la información de cada video. Si mientras tanto la pide algo con más
+    // prioridad (el Short o la canción en pantalla), ese hilo pasa a su prioridad: antes la imagen
+    // de un Short esperaba a una preparación en segundo plano que casi no recibía procesador
+    private val infoTid = ConcurrentHashMap<String, Int>()
+
     private fun streamInfo(id: String, fresh: Boolean = false): StreamInfo {
         val now = System.currentTimeMillis()
         infoCache[id]?.let { if (!fresh && now - it.second < INFO_TTL) return it.first }
+        infoTid[id]?.let { tid ->
+            runCatching {
+                val mine = android.os.Process.getThreadPriority(android.os.Process.myTid())
+                if (android.os.Process.getThreadPriority(tid) > mine) android.os.Process.setThreadPriority(tid, mine)
+            }
+        }
         val lock = locks.getOrPut("i:$id") { Any() }
         synchronized(lock) {
             infoCache[id]?.let { if ((!fresh || System.currentTimeMillis() - it.second < 20_000) && System.currentTimeMillis() - it.second < INFO_TTL) return it.first }
-            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+            infoTid[id] = android.os.Process.myTid()
+            val info = try {
+                StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+            } finally {
+                infoTid.remove(id)
+            }
             infoCache[id] = info to System.currentTimeMillis()
             if (infoCache.size > 60) infoCache.entries.minByOrNull { it.value.second }?.let { infoCache.remove(it.key) }
             return info
