@@ -644,6 +644,101 @@ html[data-theme='hacker'] .cpn-play svg {
   filter: none;
 }
 
+/* Futurista: cian de cabina sobre azul noche, con brillo frío */
+html[data-theme='futurista'],
+html[data-theme='futurista'] .cpn-keep {
+  --bg: 5 8 14;
+  --surface-1: 12 18 30;
+  --surface-2: 20 29 46;
+  --acc-50: 237 251 254;
+  --acc-100: 220 248 252;
+  --acc-200: 184 241 250;
+  --acc-300: 133 231 246;
+  --acc-400: 83 221 242;
+  --acc-500: 34 211 238;
+  --acc-600: 29 179 202;
+  --acc-700: 23 143 162;
+  --acc-800: 18 110 124;
+  --acc-900: 13 80 90;
+  --acc-950: 7 42 48;
+  --acc2-50: 248 246 255;
+  --acc2-100: 241 236 254;
+  --acc2-200: 227 218 253;
+  --acc2-300: 207 191 252;
+  --acc2-400: 186 165 251;
+  --acc2-500: 167 139 250;
+  --acc2-600: 142 118 212;
+  --acc2-700: 114 95 170;
+  --acc2-800: 87 72 130;
+  --acc2-900: 63 53 95;
+  --acc2-950: 33 28 50;
+  --play-a: #a5f3fc;
+  --play-b: #22d3ee;
+  --play-c: #6366f1;
+  --play-glow-a: 34 211 238;
+  --play-glow-b: 167 139 250;
+}
+/* (títulos y lo activo con un brillo frío, como pantalla de nave) */
+html[data-theme='futurista'] :is(h1, h2) {
+  letter-spacing: 0.01em;
+  text-shadow: 0 0 18px rgb(34 211 238 / 0.18);
+}
+html[data-theme='futurista'] :is(.text-violet-300, .text-violet-400) {
+  text-shadow: 0 0 10px rgb(34 211 238 / 0.35);
+}
+html[data-theme='futurista'] body {
+  background-image: radial-gradient(1200px 500px at 50% -10%, rgb(34 211 238 / 0.08), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Neón: fucsia y cian eléctricos sobre negro violeta, con resplandor */
+html[data-theme='neon'],
+html[data-theme='neon'] .cpn-keep {
+  --bg: 7 4 13;
+  --surface-1: 17 10 28;
+  --surface-2: 28 17 44;
+  --acc-50: 255 238 252;
+  --acc-100: 255 221 248;
+  --acc-200: 255 187 242;
+  --acc-300: 255 138 232;
+  --acc-400: 255 90 223;
+  --acc-500: 255 43 214;
+  --acc-600: 217 37 182;
+  --acc-700: 173 29 146;
+  --acc-800: 133 22 111;
+  --acc-900: 97 16 81;
+  --acc-950: 51 9 43;
+  --acc2-50: 235 253 255;
+  --acc2-100: 214 251 255;
+  --acc2-200: 173 247 255;
+  --acc2-300: 115 241 255;
+  --acc2-400: 56 235 255;
+  --acc2-500: 0 229 255;
+  --acc2-600: 0 195 217;
+  --acc2-700: 0 156 173;
+  --acc2-800: 0 119 133;
+  --acc2-900: 0 87 97;
+  --acc2-950: 0 46 51;
+  --play-a: #ff8af0;
+  --play-b: #ff2bd6;
+  --play-c: #00e5ff;
+  --play-glow-a: 255 43 214;
+  --play-glow-b: 0 229 255;
+}
+/* (letras de color con resplandor de tubo de neón) */
+html[data-theme='neon'] :is(.text-violet-200, .text-violet-300, .text-violet-400) {
+  text-shadow: 0 0 6px rgb(255 43 214 / 0.55), 0 0 16px rgb(255 43 214 / 0.3);
+}
+html[data-theme='neon'] :is(.text-emerald-300, .text-emerald-400, .text-cyan-300, .text-cyan-400) {
+  text-shadow: 0 0 6px rgb(0 229 255 / 0.5), 0 0 14px rgb(0 229 255 / 0.25);
+}
+html[data-theme='neon'] h1 {
+  text-shadow: 0 0 14px rgb(255 43 214 / 0.35);
+}
+html[data-theme='neon'] .cpn-play.cpn-play-main {
+  box-shadow: 0 0 18px rgb(255 43 214 / 0.55), 0 0 36px rgb(0 229 255 / 0.25) !important;
+}
+
 /* ===== Botones de play de listas y tarjetas: solo el triángulo, del color del tema =====
    (el círculo queda solo en el reproductor: el grande y la barra de abajo, .cpn-play-main) */
 html .cpn-play:not(.cpn-play-main),
@@ -959,4 +1054,20 @@ html[data-theme='vision'] .cpn-keep {
   --play-c: #f97316;
   --play-glow-a: 59 130 246;
   --play-glow-b: 251 146 60;
+}
+
+/* Accesos rápidos del inicio (compactos): triángulo de play más chico */
+html .cpn-quick .cpn-play:not(.cpn-play-main) svg,
+html[data-theme] .cpn-quick .cpn-play:not(.cpn-play-main) svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+/* Portada de «Tus me gusta»: con un tema, del color del tema (el cian del original desentonaba
+   con Ámbar, Hacker, Hi-Fi…) */
+html[data-theme] .cpn-heart-tile {
+  background-image: linear-gradient(to bottom right, rgb(var(--acc-600)), rgb(var(--acc2-300))) !important;
+}
+html[data-theme='hifi'] .cpn-heart-tile {
+  background-image: linear-gradient(to bottom right, #2a2a2a, #8a8a8a) !important;
 }

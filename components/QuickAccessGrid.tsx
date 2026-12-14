@@ -185,32 +185,32 @@ export default function QuickAccessGrid() {
 
   if (!mounted || tiles.length === 0) return null
   return (
-    <section className="mb-9 grid grid-cols-2 gap-2">
+    <section className="cpn-quick mb-7 grid grid-cols-2 gap-1.5">
       {tiles.map((t) => {
         const active = t.key === activeKey
         return (
-          <div key={t.key} className={`group relative flex items-center rounded-md overflow-hidden min-w-0 h-14 transition-colors ${active ? 'bg-surface-2' : 'bg-surface-2/70 hover:bg-surface-2'}`}>
+          <div key={t.key} className={`group relative flex items-center rounded-md overflow-hidden min-w-0 h-12 transition-colors ${active ? 'bg-surface-2' : 'bg-surface-2/70 hover:bg-surface-2'}`}>
             {/* Tocar abre el disco, la playlist, el artista o Tus me gusta */}
             <Link href={t.href} className="flex items-center gap-2.5 min-w-0 flex-1 h-full active:bg-white/10" aria-current={active ? 'true' : undefined}>
-              <span className={`relative w-14 h-14 shrink-0 flex items-center justify-center ${t.icon === 'heart' ? 'cpn-keep bg-gradient-to-br from-violet-600 to-cyan-300' : 'bg-surface-1'}`}>
+              <span className={`relative w-12 h-12 shrink-0 flex items-center justify-center ${t.icon === 'heart' ? 'cpn-keep bg-gradient-to-br from-violet-600 to-cyan-300 cpn-heart-tile' : 'bg-surface-1'}`}>
                 {t.icon === 'heart' ? (
-                  <Heart className="w-6 h-6 text-white fill-white" />
+                  <Heart className="w-5 h-5 text-white fill-white" />
                 ) : t.image ? (
-                  <Image src={t.image} alt="" fill sizes="56px" className={`object-cover ${t.round ? 'rounded-full scale-[0.82]' : ''}`} />
+                  <Image src={t.image} alt="" fill sizes="48px" className={`object-cover ${t.round ? 'rounded-full scale-[0.82]' : ''}`} />
                 ) : t.icon === 'playlist' ? (
                   <ListMusic className="w-6 h-6 text-violet-300" />
                 ) : (
                   <Disc3 className="w-6 h-6 text-slate-500" />
                 )}
               </span>
-              <span className={`min-w-0 flex-1 text-[13px] font-bold leading-tight line-clamp-2 ${active ? 'text-violet-300' : 'text-white'}`}>{t.title}</span>
+              <span className={`min-w-0 flex-1 text-[12.5px] font-bold leading-tight line-clamp-2 ${active ? 'text-violet-300' : 'text-white'}`}>{t.title}</span>
               {/* Sonando ahora: barritas (quietas si está en pausa) */}
               {active && <PlayingBars paused={!isPlaying} className="shrink-0 mr-1 text-violet-300" />}
             </Link>
             {/* Reproducir ahí mismo; en el que suena, pausar o seguir */}
             <button
               onClick={() => playTile(t)}
-              className={`shrink-0 mr-1.5 w-9 h-9 rounded-full cpn-play bg-violet-500 text-white flex items-center justify-center shadow-md active:scale-95 ${active ? '' : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100'}`}
+              className={`shrink-0 mr-1 w-8 h-8 rounded-full cpn-play bg-violet-500 text-white flex items-center justify-center shadow-md active:scale-95 ${active ? '' : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100'}`}
               aria-label={active ? (isPlaying ? `Pausar ${t.title}` : `Seguir ${t.title}`) : `Reproducir ${t.title}`}
             >
               {busy === t.key ? <Loader2 className="w-4 h-4 animate-spin" /> : active && isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white ml-0.5" />}

@@ -286,14 +286,14 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
   }, [trending, router])
 
   const chip =
-    'shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-semibold font-display transition-colors'
+    'shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[13px] font-semibold font-display transition-colors'
   const chipIdle = `${chip} bg-surface-2/60 border border-white/8 text-slate-300 hover:text-white`
 
   return (
     <div className="pt-20 bg-obsidian pb-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {/* Saludo */}
-        <div className="flex items-start justify-between gap-4 mb-5">
+        <div className="flex items-start justify-between gap-4 mb-3">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-emerald-400 text-[11px] font-bold uppercase tracking-[0.08em] font-display h-4">
               {greeting && (
@@ -318,26 +318,26 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
         </div>
 
         {/* Chips de sección */}
-        <div className="flex gap-1.5 overflow-x-auto pb-1 mb-6 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
+        <div className="flex gap-1.5 overflow-x-auto pb-1 mb-4 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
           <span className={`${chip} bg-violet-300 text-violet-950`}>
-            <Music2 className="w-4 h-4" /> Música
+            <Music2 className="w-3.5 h-3.5" /> Música
           </span>
           <Link href={musicApp ? '/music/videos' : '/cine'} className={chipIdle}>
-            <TvMinimalPlay className="w-4 h-4 text-violet-300" /> Videos
+            <TvMinimalPlay className="w-3.5 h-3.5 text-violet-300" /> Videos
           </Link>
           <Link href="/music/explorar" className={chipIdle}>
-            <Compass className="w-4 h-4 text-violet-300" /> Explorar
+            <Compass className="w-3.5 h-3.5 text-violet-300" /> Explorar
           </Link>
           <Link href="/radio" className={chipIdle}>
-            <RadioIcon className="w-4 h-4 text-emerald-400" /> Radio
+            <RadioIcon className="w-3.5 h-3.5 text-emerald-400" /> Radio
           </Link>
           {!musicApp && (
             <Link href="/tv" className={chipIdle}>
-              <Tv className="w-4 h-4 text-violet-300" /> TV
+              <Tv className="w-3.5 h-3.5 text-violet-300" /> TV
             </Link>
           )}
           <Link href="/music/library" className={chipIdle}>
-            <Library className="w-4 h-4 text-emerald-400" /> Biblioteca
+            <Library className="w-3.5 h-3.5 text-emerald-400" /> Biblioteca
             {savedCount > 0 && <span className="text-xs text-slate-500">{savedCount}</span>}
           </Link>
         </div>
