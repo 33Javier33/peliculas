@@ -873,45 +873,65 @@ object AudioServer {
      * El resto de una canción desde YouTube, de [from] al final, pedido de a tramos de 8 MB (YouTube
      * no entrega pedazos más grandes) y recién cuando se llega a leerlo.
      */
-    private class NetRest(val id: String, var pos: Long, val total: Long, val background: Boolean) : java.io.InputStream() {
+    /**
+     * El audio de una canción desde YouTube, de [pos] hasta el final, por tramos. Si la conexión se
+     * cae o se corta a mitad (señal débil, cambio de antena o de Wi-Fi a datos, YouTube que cierra
+     * una conexión quieta), se reconecta solo desde el mismo byte, sin que el reproductor se entere.
+     * Antes el error llegaba al reproductor: se oía un corte y la canción se retomaba.
+     */
+    private class NetRest(
+        val id: String, var pos: Long, val total: Long, val background: Boolean,
+        first: HttpURLConnection? = null, firstEnd: Long = -1L,
+    ) : java.io.InputStream() {
         private var inner: java.io.InputStream? = null
         private var conn: HttpURLConnection? = null
         private var chunkEnd = -1L
-        private var emptyReopens = 0
+        @Volatile private var closed = false
 
-        private fun current(): java.io.InputStream? {
-            if (pos >= total) return null
-            if (inner != null && pos <= chunkEnd) return inner
-            close()
-            val end = minOf(total - 1, pos + AudioServer.CHUNK - 1)
-            for (attempt in 0..1) {
-                val r = runCatching { AudioServer.resolve(id, fresh = attempt > 0, background = background) }.getOrNull() ?: continue
-                val c = runCatching {
-                    (URL(r.url).openConnection() as HttpURLConnection).apply {
+        init {
+            if (first != null) {
+                conn = first
+                inner = first.inputStream
+                chunkEnd = firstEnd
+            }
+        }
+
+        /** Abre la conexión desde [pos] (reintenta unos 25 s: otra dirección si la anterior venció) */
+        private fun open() {
+            val started = System.currentTimeMillis()
+            var attempt = 0
+            while (true) {
+                if (closed) throw java.io.IOException("cerrado")
+                val end = minOf(total - 1, pos + AudioServer.CHUNK - 1)
+                val r = runCatching { AudioServer.resolve(id, fresh = attempt > 0 && attempt % 2 == 0, background = background) }.getOrNull()
+                if (r != null) {
+                    val c = (URL(r.url).openConnection() as HttpURLConnection).apply {
                         setRequestProperty("User-Agent", r.userAgent)
                         setRequestProperty("Range", "bytes=$pos-$end")
                         connectTimeout = 8000
-                        readTimeout = 30000
+                        readTimeout = 20000
                     }
-                }.getOrNull() ?: continue
-                val code = runCatching { c.responseCode }.getOrDefault(-1)
-                // Otra versión del archivo (otro tamaño): lo guardado no le calza, se descarta
-                val got = if (code == 206) c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() else null
-                if (got != null && got != total) {
+                    val code = runCatching { c.responseCode }.getOrDefault(-1)
+                    // Otra versión del archivo (otro tamaño): lo que ya se entregó no le calza
+                    val got = if (code == 206) c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() else null
+                    if (got != null && got != total) {
+                        c.disconnect()
+                        AudioServer.dropHead(id)
+                        throw java.io.IOException("cambió el audio")
+                    }
+                    if (code == 206 || (code == 200 && pos == 0L)) {
+                        conn = c
+                        inner = c.inputStream
+                        chunkEnd = end
+                        return
+                    }
                     c.disconnect()
-                    AudioServer.dropHead(id)
-                    throw java.io.IOException("cambió el audio")
+                    if (code == 403 || code == 410) AudioServer.cache.remove(id)
                 }
-                if (code == 200 || code == 206) {
-                    conn = c
-                    inner = c.inputStream
-                    chunkEnd = end
-                    return inner
-                }
-                c.disconnect()
-                AudioServer.cache.remove(id)
+                attempt++
+                if (attempt > 10 || System.currentTimeMillis() - started > 25_000) throw java.io.IOException("sin audio")
+                Thread.sleep(minOf(3000L, 300L * attempt))
             }
-            throw java.io.IOException("sin audio")
         }
 
         override fun read(): Int {
@@ -920,28 +940,50 @@ object AudioServer {
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            var stuckSince = 0L
+            var reopens = 0
             while (true) {
-                val s = current() ?: return -1
+                if (pos >= total) return -1
+                if (closed) throw java.io.IOException("cerrado")
+                if (inner == null || pos > chunkEnd) {
+                    closeConn()
+                    open()
+                }
                 val max = minOf(len.toLong(), chunkEnd - pos + 1).toInt()
-                val n = s.read(b, off, max)
+                val n = try {
+                    inner!!.read(b, off, max)
+                } catch (e: java.io.IOException) {
+                    if (closed) throw e
+                    -2
+                }
                 if (n > 0) {
                     pos += n
-                    emptyReopens = 0
                     return n
                 }
-                // Tramo terminado antes de tiempo: se pide de nuevo desde donde quedó (pocas veces)
-                if (pos <= chunkEnd) {
-                    if (++emptyReopens > 3) throw java.io.IOException("audio cortado")
-                    chunkEnd = pos - 1
-                }
+                // Fin normal del tramo: se pide el siguiente
+                if (n == -1 && pos > chunkEnd) continue
+                // Se cayó o se cortó antes de tiempo: se reconecta desde el mismo byte
+                closeConn()
+                val now = System.currentTimeMillis()
+                if (stuckSince == 0L) stuckSince = now
+                reopens++
+                Log.w(TAG, "Conexión del audio caída en $pos/$total ($id): se reconecta ($reopens)")
+                if (now - stuckSince > 25_000 || reopens > 12) throw java.io.IOException("audio cortado")
+                Thread.sleep(minOf(2000L, 150L * reopens))
             }
         }
 
-        override fun close() {
+        private fun closeConn() {
             runCatching { inner?.close() }
             runCatching { conn?.disconnect() }
             inner = null
             conn = null
+        }
+
+        override fun close() {
+            closed = true
+            closeConn()
         }
     }
 
@@ -1104,8 +1146,9 @@ object AudioServer {
         val length = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
         val total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
         // Hasta el final: este tramo y, pegado, el resto (el reproductor del teléfono no pide más)
-        if (whole && total != null && length > 0 && start + length < total) {
-            val all = java.io.SequenceInputStream(conn.inputStream, NetRest(id, start + length, total, background))
+        // (también el primer tramo: si se cae a mitad, se reconecta solo desde el mismo byte)
+        if (whole && total != null && length > 0 && start + length <= total) {
+            val all = NetRest(id, start, total, background, conn, start + length - 1)
             val res = NanoHTTPD.newFixedLengthResponse(if (rangeHeader == null) NanoHTTPD.Response.Status.OK else NanoHTTPD.Response.Status.PARTIAL_CONTENT, r.mime, all, total - start)
             if (rangeHeader != null) res.addHeader("Content-Range", "bytes $start-${total - 1}/$total")
             return cors(res)
