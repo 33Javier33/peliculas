@@ -31,6 +31,10 @@ export default function LikedSongsClient() {
   const list = useMemo(() => withoutBlocked([...saved].sort((a, b) => b.savedAt - a.savedAt)), [saved, blockedVersion]) // eslint-disable-line react-hooks/exhaustive-deps
   // Aleatorio: la canción se elige al apoyar el dedo y el teléfono empieza a buscarla ya (al
   // soltar, suena esa misma: se gana ese tiempo)
+  const shuffle = useMusicStore((s) => s.shuffle)
+  const nowId = useMusicStore((s) => s.queue[s.currentIndex]?.id)
+  const likedIds = useMemo(() => new Set(list.map((t) => t.id)), [list])
+  const shuffleOn = shuffle && !!nowId && likedIds.has(nowId)
   const pick = useRef(-1)
   const pickRandom = () => {
     // Se empieza por una que el teléfono ya tiene guardada (suena al instante, sin buscarla en
@@ -120,7 +124,12 @@ export default function LikedSongsClient() {
             <button onClick={() => playAt(0)} className="inline-flex items-center gap-2 bg-violet-500 text-white font-bold px-5 py-2.5 rounded-full text-sm">
               <Play className="w-4 h-4 fill-white" /> Reproducir
             </button>
-            <button onPointerDown={pickRandom} onClick={() => playAt(0, true)} className="inline-flex items-center gap-2 bg-surface-1 border border-white/10 text-white font-semibold px-4 py-2.5 rounded-full text-sm">
+            <button
+              onPointerDown={pickRandom}
+              onClick={() => playAt(0, true)}
+              aria-pressed={shuffleOn}
+              className={`inline-flex items-center gap-2 bg-surface-1 border-2 font-semibold px-4 py-2.5 rounded-full text-sm transition-colors ${shuffleOn ? 'border-violet-400 text-violet-300 shadow-[0_0_12px_rgba(167,139,250,0.35)]' : 'border-white/10 text-white'}`}
+            >
               <Shuffle className="w-4 h-4" /> Aleatorio
             </button>
             {artists.length > 0 && (

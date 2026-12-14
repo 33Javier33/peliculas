@@ -17,6 +17,9 @@ import CommunityShareButton from '@/components/CommunityShareButton'
 export default function LibraryMixesSection() {
   const [mixes, setMixes] = useState<Mix[]>([])
   const [saved, setSaved] = useState<string | null>(null)
+  // Mezcla abierta: se ven sus canciones debajo (tocar la portada la abre; el botón ▶ la escucha)
+  const [open, setOpen] = useState<string | null>(null)
+  const openMix = mixes.find((m) => m.genre === open) ?? null
   useEffect(() => {
     const refresh = () => setMixes(libraryMixes())
     refresh()
@@ -84,7 +87,13 @@ export default function LibraryMixesSection() {
             const covers = m.tracks.map((t) => t.thumbnail).filter((u) => u?.startsWith('http')).slice(0, 4)
             return (
               <div key={m.genre} className="w-40 shrink-0 snap-start">
-                <MixCover sourceKey={`mix:${m.genre}`} onClick={() => play(m)} label={`Escuchar la mezcla ${m.label}`}>
+                <MixCover
+                  sourceKey={`mix:${m.genre}`}
+                  onOpen={() => setOpen((o) => (o === m.genre ? null : m.genre))}
+                  onPlay={() => play(m)}
+                  opened={open === m.genre}
+                  label={m.label}
+                >
                   <div className="grid grid-cols-2 grid-rows-2 w-full h-full opacity-80">
                     {covers.map((u, i) => (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -113,13 +122,22 @@ export default function LibraryMixesSection() {
           })}
         </div>
       )}
+      {openMix && (
+        <div className="mt-2">
+          <p className="text-white font-semibold text-sm px-1">
+            Tu {openMix.label} · {openMix.tracks.length} canciones
+          </p>
+          <LikedList key={openMix.genre} tracks={openMix.tracks} source={`mix:${openMix.genre}`} startOpen onClose={() => setOpen(null)} />
+        </div>
+      )}
     </section>
   )
 }
 
 /** Las canciones de Tus me gusta: se despliegan para elegir cualquiera o quitarle el ♥ */
-function LikedList({ tracks }: { tracks: MusicVideo[] }) {
-  const [open, setOpen] = useState(false)
+function LikedList({ tracks, source = 'liked', startOpen = false, onClose }: { tracks: MusicVideo[]; source?: string; startOpen?: boolean; onClose?: () => void }) {
+  const liked = source === 'liked'
+  const [open, setOpen] = useState(startOpen)
   const [shown, setShown] = useState(60)
   const currentId = useMusicStore((s) => (s.isVisible ? s.queue[s.currentIndex]?.id : undefined))
   const offline = useOfflineStore((s) => s.items)
@@ -127,12 +145,12 @@ function LikedList({ tracks }: { tracks: MusicVideo[] }) {
     const st = useMusicStore.getState()
     if (st.shuffle) st.toggleShuffle()
     st.play(tracks, i)
-    markSource('liked')
+    markSource(source)
   }
   return (
     <div className="mt-2">
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => (open && onClose ? onClose() : setOpen((o) => !o))}
         className="inline-flex items-center gap-1.5 text-violet-200 text-sm font-semibold px-1 py-1"
         aria-expanded={open}
       >
@@ -164,14 +182,14 @@ function LikedList({ tracks }: { tracks: MusicVideo[] }) {
                     </span>
                   </span>
                 </button>
-                <button
+                {liked && <button
                   onClick={() => useMusicStore.getState().toggleSaved(t)}
                   className="w-9 h-9 rounded-full flex items-center justify-center text-purple-400 shrink-0"
                   aria-label={`Quitar ${name} de Me gusta`}
                   title="Quitar de Me gusta"
                 >
                   <Heart className="w-4 h-4 fill-purple-400" />
-                </button>
+                </button>}
               </li>
             )
           })}
@@ -199,23 +217,28 @@ function Bars({ moving }: { moving: boolean }) {
   )
 }
 
-/** Portada de una mezcla: si está sonando, se marca con barritas y un borde de color */
-function MixCover({ sourceKey, onClick, label, children }: { sourceKey: string; onClick: () => void; label: string; children: React.ReactNode }) {
+/**
+ * Portada de una mezcla: tocarla muestra sus canciones; el botón ▶ la escucha. Si está sonando, se
+ * marca con barritas y un borde de color
+ */
+function MixCover({ sourceKey, onOpen, onPlay, opened, label, children }: { sourceKey: string; onOpen: () => void; onPlay: () => void; opened: boolean; label: string; children: React.ReactNode }) {
   const state = usePlayingFrom(sourceKey)
   return (
-    <button
-      onClick={onClick}
-      className={`relative block w-40 h-40 rounded-2xl overflow-hidden bg-gradient-to-br from-violet-600 to-fuchsia-700 group ${state ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-obsidian' : ''}`}
-      aria-label={label}
-    >
-      {children}
-      <span className={`absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full cpn-play flex items-center justify-center shadow-lg ${state ? 'bg-emerald-500 text-white' : 'bg-white text-black'}`}>
+    <div className={`relative w-40 h-40 rounded-2xl overflow-hidden bg-gradient-to-br from-violet-600 to-fuchsia-700 ${state ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-obsidian' : opened ? 'ring-2 ring-white/60 ring-offset-2 ring-offset-obsidian' : ''}`}>
+      <button onClick={onOpen} className="absolute inset-0 block w-full h-full group" aria-label={`Ver las canciones de Tu ${label}`} aria-expanded={opened}>
+        {children}
+      </button>
+      <button
+        onClick={onPlay}
+        className={`absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full cpn-play flex items-center justify-center shadow-lg ${state ? 'bg-emerald-500 text-white' : 'bg-white text-black'}`}
+        aria-label={`Escuchar la mezcla ${label}`}
+      >
         {state ? <Bars moving={state === 'playing'} /> : <Play className="w-4 h-4 fill-black ml-0.5" />}
-      </span>
+      </button>
       {state && (
-        <span className="absolute left-2.5 top-2.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold px-2 py-0.5">{state === 'playing' ? 'Sonando' : 'En pausa'}</span>
+        <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold px-2 py-0.5">{state === 'playing' ? 'Sonando' : 'En pausa'}</span>
       )}
-    </button>
+    </div>
   )
 }
 
