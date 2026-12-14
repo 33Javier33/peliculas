@@ -397,8 +397,16 @@ object AudioServer {
         // a igual bitrate (suena mejor). Orden típico: Opus 160k > AAC 128k > Opus 70k > AAC 48k
         // AAC (M4A) primero: es lo que suena en todos los teléfonos (con Opus, en algunos no salía
         // sonido). Entre las M4A, la de mayor calidad (128 kbps, nunca la de 48)
-        val best: AudioStream = streams.filter { it.format == MediaFormat.M4A }.maxByOrNull { quality(it) }
-            ?: streams.maxByOrNull { quality(it) }
+        // Siempre la MISMA versión del archivo: YouTube a veces entrega dos de igual calidad (la
+        // normal y una con el volumen comprimido, «drc», de otro tamaño) en distinto orden. Si el
+        // comienzo guardado era de una y el resto se pedía de la otra, la canción se cortaba a los
+        // ~30 s. Se prefiere la normal, en el idioma original
+        val pick = compareByDescending<AudioStream> { quality(it) }
+            .thenBy { if (it.content.contains("drc=1") || it.content.contains("xtags=drc")) 1 else 0 }
+            .thenBy { if (it.audioTrackType == null || it.audioTrackType == org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL) 0 else 1 }
+            .thenBy { it.itag }
+        val best: AudioStream = streams.filter { it.format == MediaFormat.M4A }.sortedWith(pick).firstOrNull()
+            ?: streams.sortedWith(pick).firstOrNull()
             ?: throw IllegalStateException("sin audio")
         Log.i(TAG, "Audio $id: itag ${best.itag} ${best.format?.name} ${kbps(best)} kbps")
         val url = best.content
@@ -909,7 +917,10 @@ object AudioServer {
                         setRequestProperty("User-Agent", r.userAgent)
                         setRequestProperty("Range", "bytes=$pos-$end")
                         connectTimeout = 8000
-                        readTimeout = 20000
+                        // Conexión colgada (no se corta pero no llega nada, típico de la señal móvil):
+                        // a los 6 s sin recibir nada se reconecta. Solo cuenta mientras se espera
+                        // audio; con el reproductor lleno no se lee y no corre
+                        readTimeout = 6000
                     }
                     val code = runCatching { c.responseCode }.getOrDefault(-1)
                     // Otra versión del archivo (otro tamaño): lo que ya se entregó no le calza
@@ -1118,9 +1129,9 @@ object AudioServer {
             // Un servidor de YouTube que no contesta se deja pronto y se pide otra dirección (antes
             // se esperaban hasta 30 s y la canción quedaba cargando)
             connectTimeout = 6000
-            // (La espera de lectura no se acorta: en segundo plano la red se pausa unos segundos y
-            // con 10 s la canción se cortaba a mitad)
-            readTimeout = 30000
+            // La canción entera (audio para el reproductor): si se cuelga, la conexión se retoma sola
+            // por dentro (NetRest), así que se puede esperar poco. Lo demás, como antes
+            readTimeout = if (whole) 8000 else 30000
         }
         // Sin conexión con ese servidor de YouTube (se tardó o se cortó): se pide otra dirección del
         // audio (suele ser otro servidor) y se intenta otra vez

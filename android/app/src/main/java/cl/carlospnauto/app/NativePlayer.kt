@@ -203,6 +203,7 @@ object NativePlayer {
             val at = p.currentPosition
             p.setMediaItem(item(src, id.ifEmpty { p.currentMediaItem?.mediaId.orEmpty() }), at)
             p.prepare()
+            ensureNext()
             snap()
             return@post
         }
@@ -314,7 +315,10 @@ object NativePlayer {
             val at = p.currentPosition
             val mi = p.currentMediaItem
             val u = uriAt(p, p.currentMediaItemIndex)
-            if (mi != null && u.isNotEmpty()) p.setMediaItem(item(u, mi.mediaId), at)
+            if (mi != null && u.isNotEmpty()) {
+                p.setMediaItem(item(u, mi.mediaId), at)
+                ensureNext()
+            }
         }
         if (p.playbackState == Player.STATE_IDLE) p.prepare()
         if (!p.playWhenReady) {
@@ -575,6 +579,8 @@ object NativePlayer {
                         if (q.playerError == null || uriAt(q, q.currentMediaItemIndex) != u) return@postDelayed
                         q.setMediaItem(item(u, mid), at)
                         q.prepare()
+                        // (la siguiente vuelve a quedar lista a continuación: paso sin silencio)
+                        ensureNext()
                         snap()
                     }, 400)
                     snap()
