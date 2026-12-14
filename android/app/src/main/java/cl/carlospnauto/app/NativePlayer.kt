@@ -13,7 +13,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -126,6 +129,20 @@ object NativePlayer {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // Arranca apenas hay 0,5 s (el audio viene del propio teléfono) y guarda hasta 2 min
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 120_000, 500, 1_500).build())
+            // El audio viene del propio teléfono, que puede tardar en conseguir el resto de la canción
+            // en YouTube (señal débil): se le espera 30 s. Con la espera normal (8 s) el reproductor
+            // daba error a mitad de canción y quedaba mudo con la barra detenida
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    DefaultDataSource.Factory(
+                        c,
+                        DefaultHttpDataSource.Factory()
+                            .setConnectTimeoutMs(15_000)
+                            .setReadTimeoutMs(30_000)
+                            .setAllowCrossProtocolRedirects(true)
+                    )
+                )
+            )
             .build()
         p.addListener(listener)
         exo = p
@@ -156,6 +173,9 @@ object NativePlayer {
         }
         exo = null
     }
+
+    /** Canción a la que ya se le retomó la conexión una vez (itemGen) */
+    private var retriedGen = -1
 
     private fun item(src: String, id: String): MediaItem = MediaItem.Builder().setUri(fixPort(src)).setMediaId(id).build()
     private fun uriAt(p: ExoPlayer, i: Int): String = runCatching { p.getMediaItemAt(i).localConfiguration?.uri?.toString() }.getOrNull().orEmpty()
@@ -540,6 +560,27 @@ object NativePlayer {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Error: ${error.errorCodeName} ${error.message}")
+            // Se cortó la conexión con el audio de una canción: el teléfono la retoma solo desde el
+            // mismo segundo (una vez por canción), sin esperar a la página. Antes quedaba muda con
+            // la barra detenida y había que tocar play dos veces
+            val p = exo
+            if (p != null && retriedGen != itemGen && p.mediaItemCount > 0) {
+                val u = uriAt(p, p.currentMediaItemIndex)
+                if (u.contains("/yt/")) {
+                    retriedGen = itemGen
+                    val at = p.currentPosition
+                    val mid = p.currentMediaItem?.mediaId.orEmpty()
+                    main.postDelayed({
+                        val q = exo ?: return@postDelayed
+                        if (q.playerError == null || uriAt(q, q.currentMediaItemIndex) != u) return@postDelayed
+                        q.setMediaItem(item(u, mid), at)
+                        q.prepare()
+                        snap()
+                    }, 400)
+                    snap()
+                    return
+                }
+            }
             err = error.errorCodeName
             errGen++
             snap()

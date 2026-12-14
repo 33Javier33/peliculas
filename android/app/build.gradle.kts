@@ -111,6 +111,7 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     // Reproductor del teléfono para toda la música (sin silencio entre canciones)
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-datasource:1.4.1")
     // Reloj (Wear OS): mensajes entre la app del reloj y la del teléfono
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     // Transmitir a la TV (Chromecast / Google TV) desde la app

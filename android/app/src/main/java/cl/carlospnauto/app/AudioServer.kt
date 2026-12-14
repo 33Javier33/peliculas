@@ -138,11 +138,16 @@ object AudioServer {
         headsDir()?.let { java.io.File(it, key.hashCode().toUInt().toString(16) + ".h").delete() }
     }
 
+    // Un comienzo sirve solo si alcanza para sonar mientras se busca el resto (~15 s). Uno de 1-2 s
+    // (precarga cortada a medias) sonaba un instante y quedaba mudo esperando
+    private const val MIN_HEAD = 256L * 1024
+    private fun usable(h: Head): Boolean = h.total > 0 && h.bytes.size >= minOf(h.total, MIN_HEAD)
+
     /** ¿Tiene su comienzo listo? (sin leerlo: para elegir con qué empezar el aleatorio) */
     private fun hasHead(key: String): Boolean {
-        heads[key]?.let { if (System.currentTimeMillis() - it.at < AUDIO_TTL) return true }
+        heads[key]?.let { if (System.currentTimeMillis() - it.at < AUDIO_TTL) return usable(it) }
         val f = headsDir()?.let { java.io.File(it, key.hashCode().toUInt().toString(16) + ".h") } ?: return false
-        return f.exists() && System.currentTimeMillis() - f.lastModified() < AUDIO_TTL
+        return f.exists() && f.length() > MIN_HEAD + 20 && System.currentTimeMillis() - f.lastModified() < AUDIO_TTL
     }
 
     /** De una lista de canciones, las que ya tienen su comienzo listo (JSON) */
@@ -802,7 +807,8 @@ object AudioServer {
                     if (part.size.toLong() < end - from + 1 || (total in 1..pos)) break
                 }
                 val bytes = out.toByteArray()
-                if (bytes.isNotEmpty()) {
+                // (Cortada antes de juntar un comienzo útil: no se guarda; se prepara otra vez después)
+                if (bytes.isNotEmpty() && (bytes.size >= MIN_HEAD || (total in 1..bytes.size.toLong()))) {
                     keepRoom(bytes.size.toLong())
                     val h = Head(bytes, total, r.mime, System.currentTimeMillis())
                     heads[id] = h
@@ -942,6 +948,11 @@ object AudioServer {
     /** El comienzo guardado y después el resto de la canción desde YouTube (se pide al llegar ahí) */
     private fun serveHeadThenNet(id: String, head: Head, start: Long, ranged: Boolean, background: Boolean): NanoHTTPD.Response {
         val from = head.bytes.size.toLong()
+        // Mientras suena el comienzo, ya se busca la dirección del resto (antes se buscaba recién al
+        // terminarse el comienzo: con señal lenta, la canción quedaba muda esperando)
+        if (cache[id]?.let { System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000 } != true) {
+            Thread { runCatching { resolve(id, background = background) } }.start()
+        }
         val rest = NetRest(id, from, head.total, background)
         val first = java.io.ByteArrayInputStream(head.bytes, start.toInt(), (head.bytes.size - start).toInt())
         val len = head.total - start
@@ -1005,7 +1016,7 @@ object AudioServer {
         }
         // Comienzo ya descargado: se entrega al instante desde la memoria
         val head = if (video || watch || castPart.isNotEmpty()) null else headOf(id)
-        if (head != null && start < head.bytes.size && head.total > 0) {
+        if (head != null && start < head.bytes.size && usable(head)) {
             if (start == 0L && !background) noteStart(id, "precargada", 0, false, 0)
             // Pedido hasta el final (o sin rango, como el reproductor del teléfono): se entrega el
             // comienzo guardado y, pegado, el resto desde YouTube. Antes se entregaba solo el
