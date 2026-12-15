@@ -107,6 +107,8 @@ const START_MS = 7000
 const LIVE_STALL_MS = 25000
 // Temas de la cola que se preparan de antemano (ver «Precarga de toda la lista»)
 const LIST_PREFETCH = 15
+// Canciones del catálogo (artista, disco) cuyo video se busca antes de su turno
+const PENDING_AHEAD = 8
 // Archivos (archive.org, MP3, música del teléfono): una sola fuente, con datos lentos tarda más
 const FILE_START_MS = 40000
 const FILE_STALL_MS = 45000
@@ -426,18 +428,31 @@ export default function MusicPlayerBar() {
       if (id) st.resolvePending(pendingId, id)
       else skipUnplayableRef.current(pendingId)
     })
-    // Se adelanta la búsqueda de las dos siguientes
-    const st = useMusicStore.getState()
-    st.queue.slice(st.currentIndex + 1, st.currentIndex + 3).forEach((t) => t.pending && resolvePendingId(t))
   }, [pendingTrack])
-  // Y si la que suena ya está lista, se preparan las siguientes pendientes
+  // Las siguientes pendientes se buscan ya (antes solo dos): el teléfono solo puede pasar solo a las
+  // que tienen su video, así que con un artista o un disco se quedaba sin «siguiente» a la tercera
+  // canción (con la app en segundo plano, el auto, los audífonos o la notificación)
   useEffect(() => {
-    if (!currentId || currentVideo?.pending) return
-    const st = useMusicStore.getState()
-    st.queue.slice(st.currentIndex + 1, st.currentIndex + 3).forEach((t) => {
-      if (t.pending) resolvePendingId(t).then((id) => id && useMusicStore.getState().resolvePending(t.id, id))
-    })
-  }, [currentId, currentVideo?.pending])
+    if (!currentId) return
+    let alive = true
+    const ids = useMusicStore
+      .getState()
+      .queue.slice(useMusicStore.getState().currentIndex + 1, useMusicStore.getState().currentIndex + 1 + PENDING_AHEAD)
+      .filter((t) => t.pending)
+    // De a dos, en orden (la que sigue primero)
+    const run = async (list: MusicVideo[]) => {
+      for (const t of list) {
+        if (!alive) return
+        const id = await resolvePendingId(t)
+        if (id) useMusicStore.getState().resolvePending(t.id, id)
+      }
+    }
+    run(ids.filter((_, i) => i % 2 === 0))
+    run(ids.filter((_, i) => i % 2 === 1))
+    return () => {
+      alive = false
+    }
+  }, [currentId])
 
   // Música guardada en el teléfono: siempre por <audio> (suena sin conexión y bloqueado)
   const isLocalFile = isLocalTrack(currentId)
