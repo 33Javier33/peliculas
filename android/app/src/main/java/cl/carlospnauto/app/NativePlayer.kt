@@ -2,6 +2,7 @@ package cl.carlospnauto.app
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
@@ -322,6 +323,9 @@ object NativePlayer {
         }
         if (p.playbackState == Player.STATE_IDLE) p.prepare()
         if (!p.playWhenReady) {
+            // Hace poco otra app usó el sonido o el micrófono: al dar play la salida se rehace
+            // (antes a veces había que cerrar la app para que volviera el sonido)
+            if (SystemClock.elapsedRealtime() < suspectUntil) refreshOutput("play tras otra app")
             playGen++
             NativeEq.playStarting(app)
             p.playWhenReady = true
@@ -538,6 +542,8 @@ object NativePlayer {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // (el teléfono recuperando el sonido por su cuenta: no es una pausa)
+            if (quiet) return
             if (!playWhenReady) {
                 pauseGen++
                 pauseReason = cmdPause ?: when (reason) {
@@ -549,6 +555,22 @@ object NativePlayer {
                 cmdPause = null
                 NativeEq.playPaused()
                 report()
+            }
+            snap()
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+            val now = SystemClock.elapsedRealtime()
+            if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                if (suppressedAt == 0L) suppressedAt = now
+                suspectUntil = now + SUSPECT_MS
+            } else if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && suppressedAt > 0L) {
+                // Otra app tuvo el sonido (grabar o escuchar un audio, una notificación larga):
+                // al volver, la salida se rehace antes de que suene (en algunos teléfonos quedaba
+                // muda con la barra avanzando)
+                val long = now - suppressedAt > 1000
+                suppressedAt = 0L
+                if (long) exo?.let { if (it.playWhenReady) refreshOutput("vuelve el sonido") }
             }
             snap()
         }
@@ -616,6 +638,7 @@ object NativePlayer {
             snap()
             if (p.isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
             checkRadio(p)
+            runCatching { watchSound(p) }
             main.postDelayed(this, if (p.isPlaying) 250L else 1000L)
         }
     }
@@ -744,6 +767,105 @@ object NativePlayer {
                 }
             }
         }.start()
+    }
+
+    // ===== Sonido que se queda mudo =====
+    //
+    // Al grabar o escuchar un audio en otra app (WhatsApp…) o tras una llamada, en algunos teléfonos
+    // la música seguía «sonando» (la barra avanzaba) pero sin sonido, o no volvía nunca: había que
+    // pausar y dar play, o cerrar la app. Ahora el teléfono lo nota y lo arregla solo.
+
+    private const val SUSPECT_MS = 10 * 60_000L
+    /** Hasta cuándo un play rehace la salida (otra app usó el sonido o el micrófono hace poco) */
+    private var suspectUntil = 0L
+    private var suppressedAt = 0L
+    private var lastMode = AudioManager.MODE_NORMAL
+    private var stuckSince = 0L
+    private var reclaimAt = 0L
+    private var commSince = 0L
+    private var refreshAt = 0L
+    /** Cambios hechos por el propio teléfono para recuperar el sonido (no son pausas) */
+    private var quiet = false
+
+    /**
+     * Salida de sonido nueva sin perder el segundo: realce de volumen y ecualizador hechos de
+     * nuevo y una pista de sonido nueva (saltar al mismo segundo la rehace; lo ya bajado se usa)
+     */
+    private fun refreshOutput(why: String) {
+        val p = exo ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - refreshAt < 1500) return
+        refreshAt = now
+        Log.i(TAG, "Salida de sonido rehecha ($why)")
+        val sid = p.audioSessionId
+        runCatching { enhancer?.release() }
+        enhancer = null
+        runCatching { enhancer = LoudnessEnhancer(sid).apply { setEnabled(false) } }
+        runCatching { NativeEq.rebind(app) }
+        applyVolume()
+        if (p.mediaItemCount > 0 && (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING) && !isRadio()) {
+            p.seekTo(p.currentPosition)
+        }
+    }
+
+    private val busyUsages = setOf(
+        android.media.AudioAttributes.USAGE_ALARM,
+        android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+        android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION,
+        android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
+        android.media.AudioAttributes.USAGE_ASSISTANT,
+        android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
+    )
+
+    private fun watchSound(p: ExoPlayer) {
+        val c = app ?: return
+        val a = c.getSystemService(AudioManager::class.java) ?: return
+        val now = SystemClock.elapsedRealtime()
+        val mode = a.mode
+        val rec = a.activeRecordingConfigurations.isNotEmpty()
+        val suppressed = p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        if (mode != AudioManager.MODE_NORMAL || rec || suppressed) suspectUntil = now + SUSPECT_MS
+
+        // Terminó una llamada o un audio escuchado al oído (modo llamada) mientras la música sigue:
+        // salida rehecha. (Una grabación sola no: el «Ok Google» y otras escuchas no tocan la música)
+        val ended = lastMode != AudioManager.MODE_NORMAL && mode == AudioManager.MODE_NORMAL
+        lastMode = mode
+        if (ended && p.playWhenReady && !suppressed) {
+            main.postDelayed({ exo?.let { if (it.playWhenReady && it.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) refreshOutput("terminó grabación o llamada") } }, 600)
+        }
+
+        // La otra app terminó pero nunca devolvió el sonido: nadie graba, nadie suena, no hay
+        // llamada ni alarma → a los 4 s el teléfono lo recupera (antes quedaba en silencio para siempre)
+        if (p.playWhenReady && suppressed && !rec && mode == AudioManager.MODE_NORMAL && !a.isMusicActive &&
+            a.activePlaybackConfigurations.none { it.audioAttributes.usage in busyUsages }) {
+            if (stuckSince == 0L) stuckSince = now
+            else if (now - stuckSince > 4000 && now - reclaimAt > 30_000) {
+                stuckSince = 0L
+                reclaimAt = now
+                Log.i(TAG, "Sonido recuperado: otra app no lo devolvió")
+                quiet = true
+                try {
+                    p.playWhenReady = false
+                    refreshOutput("sonido no devuelto")
+                    p.playWhenReady = true
+                } finally {
+                    quiet = false
+                }
+                suppressedAt = 0L
+            }
+        } else stuckSince = 0L
+
+        // Quedó el modo de llamada puesto sin que nadie hable ni grabe (la música sale por el
+        // auricular de llamadas, casi muda) mientras suena: a los 3 s se vuelve al modo normal
+        if (p.isPlaying && mode == AudioManager.MODE_IN_COMMUNICATION && !rec) {
+            if (commSince == 0L) commSince = now
+            else if (now - commSince > 3000) {
+                commSince = 0L
+                Log.i(TAG, "Modo llamada pegado sin llamada: vuelve a normal")
+                runCatching { a.mode = AudioManager.MODE_NORMAL }
+                main.postDelayed({ refreshOutput("modo llamada pegado") }, 300)
+            }
+        } else commSince = 0L
     }
 
     // ===== Volumen =====

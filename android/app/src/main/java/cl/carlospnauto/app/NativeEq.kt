@@ -274,6 +274,18 @@ object NativeEq {
         return if (e.hasControl()) "ok" else "busy"
     }
 
+    /**
+     * Ecualizador de la sesión propia hecho de nuevo (mismo ajuste). Tras grabar un audio en otra
+     * app o una llamada, en algunos teléfonos el efecto queda trabado y deja la música muda
+     */
+    @Synchronized
+    fun rebind(c: Context?) {
+        if (session == 0) return
+        release()
+        loadWanted(c)
+        wanted?.let { applyInternal(it) }
+    }
+
     @Synchronized
     fun release() {
         runCatching { dp?.release() }
