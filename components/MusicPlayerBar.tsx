@@ -556,7 +556,11 @@ export default function MusicPlayerBar() {
     !!currentVideo &&
     !(currentVideo as { forceAudio?: boolean }).forceAudio &&
     (!!currentVideo.isVideo ||
+      // (App: las canciones suenan SIEMPRE desde el teléfono; «Ver siempre el video» muestra la
+      // imagen pegada a la canción, más abajo. Antes la canción pasaba a ser un video de la página:
+      // el teléfono se quedaba sin control y seguía sonando la anterior al tocar «Siguiente»)
       (alwaysVideo &&
+      !isNativeApp() &&
       /^[A-Za-z0-9_-]{11}$/.test(currentVideo.id) &&
       !currentVideo.audioUrl &&
       !currentVideo.streamUrl &&
@@ -827,6 +831,15 @@ export default function MusicPlayerBar() {
     (wantAudio && (quickStartId !== currentId || audioSwitchId === currentId))
   const useAudioRef = useRef(useAudio)
   useAudioRef.current = useAudio
+  // Reproductor del teléfono: si la canción actual no va por el audio (video, fuente caída), el
+  // teléfono no puede quedarse sonando la anterior (el «control remoto» de la página se desmonta y
+  // antes la anterior seguía sonando: «Siguiente» no cambiaba nada hasta pausar y dar play)
+  useEffect(() => {
+    if (useAudio || !currentId || !nativePlayerOn()) return
+    try {
+      ;(getNative() as unknown as { npSrc?: (s: string, i: string, m: string | null) => void } | null)?.npSrc?.('', '', null)
+    } catch {}
+  }, [useAudio, currentId])
   // Radio: en la app suena en el reproductor del teléfono (con lo último guardado); en la web, directo
   const streamUrl = currentVideo?.streamUrl
   const liveSrc = useMemo(() => (streamUrl ? nativeRadioSrc(streamUrl) ?? streamUrl : undefined), [streamUrl])
@@ -2481,6 +2494,14 @@ export default function MusicPlayerBar() {
   // ===== Pantalla completa "Reproduciendo ahora" =====
   const queueFromFullRef = useRef(false)
   const [isFullOpen, setIsFullOpen] = useState(false)
+  // App con «Ver siempre el video»: al abrir el reproductor grande se ve la imagen del video pegada a
+  // la canción (que sigue sonando en el teléfono; al cambiar de canción sigue con la de la nueva)
+  useEffect(() => {
+    if (!alwaysVideo || !isNativeApp() || !isFullOpen || !useAudio || isLive || inlineRef.current) return
+    const id = ytIdOf(currentVideo)
+    if (!id || !syncedVideoUrl(id)) return
+    showInline()
+  }, [alwaysVideo, isFullOpen, currentId, useAudio, isLive]) // eslint-disable-line react-hooks/exhaustive-deps
   const openFull = useCallback(() => {
     setIsFullOpen(true)
     // Entrada en el historial para que el botón "atrás" de Android cierre el reproductor.
