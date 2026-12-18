@@ -226,38 +226,51 @@ function sendUpcoming() {
   }, 250)
 }
 
-// ===== Seguro de «Siguiente» / «Anterior» =====
-// La página cambió de canción y el teléfono siguió con la anterior (sin moverse): había que pausar,
-// tocar Siguiente y dar play. A los 2,5 s se revisa y, si el teléfono no se movió, se le manda la
-// canción que corresponde. (Si el teléfono pasó solo a otra, es la página la que lo sigue)
+// ===== «Siguiente» / «Anterior»: el teléfono cambia AL INSTANTE =====
+// Antes la orden llegaba al teléfono recién cuando la página terminaba de dibujar la canción nueva
+// (y pasaba por las protecciones de «recién abierta»): a veces el teléfono seguía con la anterior y
+// había que pausar, tocar Siguiente y dar play. Ahora, apenas cambia la canción de la página, se le
+// manda al teléfono; y a los 2,5 s se revisa que no siga en la que se dejó.
 let guardTimer = 0
-function guardSwitch() {
+const bare = (u: string) => u.split('?')[0]
+function switchPhone(oldSrc: string | null) {
   const n = np()
   if (!n || !getNativePlayerPref()) return
-  let before: State | null = null
+  const st = useMusicStore.getState()
+  const cur = st.queue[st.currentIndex]
+  if (!cur || cur.pending || (cur as { isVideo?: boolean }).isVideo) return
+  const want = srcFor(cur)
+  if (!want) return
+  let now: State | null = null
   try {
-    before = JSON.parse(n.npState()) as State
+    now = JSON.parse(n.npState()) as State
   } catch {}
-  if (!before) return
-  const gen0 = before.itemGen
-  window.clearTimeout(guardTimer)
-  guardTimer = window.setTimeout(() => {
-    const st = useMusicStore.getState()
-    const cur = st.queue[st.currentIndex]
-    if (!cur || cur.pending) return
-    const want = srcFor(cur)
-    if (!want) return
-    let now: State | null = null
-    try {
-      now = JSON.parse(n.npState()) as State
-    } catch {}
-    // Sin nada cargado (no se usa el teléfono ahora) o ya es la que corresponde
-    if (!now || !now.src || now.src.split('?')[0] === want.split('?')[0]) return
-    // El teléfono cambió de canción entretanto (la página lo sigue): no se le corrige
-    if (now.itemGen !== gen0) return
+  // El teléfono no tiene nada cargado (no se está usando ahora): lo hace la página como siempre
+  if (!now || !now.src) return
+  if (bare(now.src) !== bare(want)) {
     try {
       n.npSrc(want, cur.id, JSON.stringify(metaOf(cur)))
       if (st.isPlaying) n.npPlay()
+    } catch {}
+  }
+  if (!oldSrc) return
+  const old = bare(oldSrc)
+  window.clearTimeout(guardTimer)
+  guardTimer = window.setTimeout(() => {
+    const s2 = useMusicStore.getState()
+    const c2 = s2.queue[s2.currentIndex]
+    if (!c2 || c2.pending) return
+    const w2 = srcFor(c2)
+    if (!w2 || bare(w2) === old) return
+    let st2: State | null = null
+    try {
+      st2 = JSON.parse(n.npState()) as State
+    } catch {}
+    // Sigue en la que se dejó: se le manda otra vez la que corresponde
+    if (!st2 || !st2.src || bare(st2.src) !== old) return
+    try {
+      n.npSrc(w2, c2.id, JSON.stringify(metaOf(c2)))
+      if (s2.isPlaying) n.npPlay()
     } catch {}
   }, 2500)
 }
@@ -274,7 +287,7 @@ function hookStore() {
     // Cambió la canción de la página (no la misma con su video recién encontrado)
     if (nc && pc && nc.id !== pc.id && (s.currentIndex !== prev.currentIndex || s.queue !== prev.queue)) {
       const same = (ytIdOf(nc) && ytIdOf(nc) === ytIdOf(pc)) || (pc.pending && s.currentIndex === prev.currentIndex)
-      if (!same) guardSwitch()
+      if (!same) switchPhone(srcFor(pc))
     }
     prev = s
   })

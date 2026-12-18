@@ -744,7 +744,7 @@ export default function NowPlayingSheet({
           )}
 
           {/* Controles */}
-          <div onPointerDown={() => L && pokeCtl()} className={L ? `relative z-[6] order-2 flex-1 flex items-center justify-center gap-6 pointer-events-none ${ctl ? '[&>*]:pointer-events-auto' : ''} ${fade}` : 'flex items-center justify-between mt-2'}>
+          <div onPointerDown={() => L && pokeCtl()} className={L ? `relative z-[6] order-2 flex-1 flex items-center justify-center gap-6 pointer-events-none ${locked ? '' : '[&>*]:pointer-events-auto'} transition-opacity duration-300 ${ctl && !locked ? 'opacity-100' : 'opacity-0'}` : 'flex items-center justify-between mt-2'}>
             <button onClick={toggleShuffle} className={sideBtn(shuffle)} aria-label="Mezclar" aria-pressed={shuffle}>
               <Shuffle className="w-6 h-6" />
               {shuffle && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-current" />}
