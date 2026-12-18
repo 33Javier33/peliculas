@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { getRadiosByCountry } from '@/lib/live'
-import { CheckCircle2, XCircle, Loader2, RefreshCw, Copy, Activity } from 'lucide-react'
+import { CheckCircle2, XCircle, Loader2, RefreshCw, Copy, Activity, Info } from 'lucide-react'
 import { findAudioCandidates } from '@/lib/audio-sources'
 import { getNative } from '@/lib/native'
 
@@ -16,6 +16,8 @@ interface Check {
   ok: boolean
   ms: number
   detail: string
+  /** No es una falla: no aplica a este teléfono o no hace falta aquí */
+  info?: boolean
 }
 
 async function deviceChecks(): Promise<Check[]> {
@@ -48,6 +50,7 @@ async function deviceChecks(): Promise<Check[]> {
   }
   // App de Android: audio sacado por el propio teléfono
   const native = getNative()
+  let nativeOk = false
   if (native) {
     const t2 = Date.now()
     const ok = await new Promise<string>((resolve) => {
@@ -72,11 +75,14 @@ async function deviceChecks(): Promise<Check[]> {
       ms: Date.now() - t2,
       detail: ok || 'funciona: la música sigue con la pantalla bloqueada',
     })
+    nativeOk = !ok
   }
 
   // Audio para pantalla bloqueada, buscado desde este teléfono (como lo hace la música)
   const t1 = Date.now()
-  try {
+  if (nativeOk) {
+    out.push({ id: 'audio-device', area: 'Este teléfono', name: 'Audio con pantalla bloqueada (desde el teléfono)', ok: true, ms: 0, detail: 'en la app el audio sale del propio teléfono: no necesita servidores públicos' })
+  } else try {
     const list = await findAudioCandidates('kJQP7kiw5Fk')
     if (list.length === 0) throw new Error('ningún servidor de audio respondió')
     // ¿Alguno suena de verdad? (se prueba con un reproductor de audio, sin sonido)
@@ -125,13 +131,16 @@ async function deviceChecks(): Promise<Check[]> {
     ms: 0,
     detail: chrome ? 'Navegador compatible (Chrome)' : 'Este navegador no permite Chromecast: abre la app con Google Chrome',
   })
+  const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
+  const airplay = typeof (window as unknown as { WebKitPlaybackTargetAvailabilityEvent?: unknown }).WebKitPlaybackTargetAvailabilityEvent !== 'undefined'
   out.push({
     id: 'airplay',
     area: 'Este teléfono',
     name: 'AirPlay',
-    ok: typeof (window as unknown as { WebKitPlaybackTargetAvailabilityEvent?: unknown }).WebKitPlaybackTargetAvailabilityEvent !== 'undefined',
+    ok: airplay,
+    info: !airplay && !apple,
     ms: 0,
-    detail: 'Solo en iPhone/iPad con Safari',
+    detail: airplay ? 'disponible' : apple ? 'abre la página con Safari para usar AirPlay' : 'no aplica: AirPlay es de Apple (en Android se usa Chromecast)',
   })
   return out
 }
@@ -156,9 +165,17 @@ export default function StatusClient() {
   }, [])
   useEffect(run, [run])
 
-  const all = [...(server ?? []), ...(device ?? [])]
+  // En la app de Android el audio lo saca el teléfono: lo que falle del lado del servidor
+  // (YouTube bloquea a los servidores de datos) no afecta, se muestra como información.
+  const phoneAudio = !!device?.find((c) => c.id === 'native-audio')?.ok
+  const fromServer = (server ?? []).map((c) =>
+    !c.ok && phoneAudio && (c.id === 'own-audio' || c.id === 'audio')
+      ? { ...c, info: true, detail: `No hace falta en la app: el audio sale del teléfono. (Servidor: ${c.detail})` }
+      : c
+  )
+  const all = [...fromServer, ...(device ?? [])]
   const copy = async () => {
-    const text = [`Estado ${at} · v${process.env.NEXT_PUBLIC_APP_VERSION}`, ...all.map((c) => `${c.ok ? '✅' : '❌'} ${c.name}: ${c.detail} (${c.ms} ms)`)].join('\n')
+    const text = [`Estado ${at} · v${process.env.NEXT_PUBLIC_APP_VERSION}`, ...all.map((c) => `${c.ok ? '✅' : c.info ? 'ℹ️' : '❌'} ${c.name}: ${c.detail} (${c.ms} ms)`)].join('\n')
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
@@ -167,7 +184,7 @@ export default function StatusClient() {
   }
 
   const areas = Array.from(new Set(all.map((c) => c.area)))
-  const failing = all.filter((c) => !c.ok).length
+  const failing = all.filter((c) => !c.ok && !c.info).length
 
   return (
     <div className="pt-20 bg-obsidian pb-8">
@@ -208,10 +225,10 @@ export default function StatusClient() {
                 .filter((c) => c.area === area)
                 .map((c) => (
                   <li key={c.id} className="flex items-start gap-3 px-4 py-3">
-                    {c.ok ? <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" /> : <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />}
+                    {c.ok ? <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" /> : c.info ? <Info className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" /> : <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />}
                     <div className="min-w-0 flex-1">
                       <p className="text-white text-sm font-semibold">{c.name}</p>
-                      <p className={`text-xs ${c.ok ? 'text-slate-400' : 'text-red-300'}`}>{c.detail}</p>
+                      <p className={`text-xs ${c.ok || c.info ? 'text-slate-400' : 'text-red-300'}`}>{c.detail}</p>
                     </div>
                     {c.ms > 0 && <span className="text-slate-600 text-xs shrink-0">{(c.ms / 1000).toFixed(1)} s</span>}
                   </li>
