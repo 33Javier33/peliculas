@@ -413,6 +413,12 @@ export default function MusicPlayerBar() {
   const audioFailedRef = useRef(audioFailedIds)
   audioFailedRef.current = audioFailedIds
   const pendingSeekRef = useRef(-1)
+  // «Seguir en el mismo segundo» es de la canción en que se pidió: si cambia la canción se olvida
+  // (antes quedaba guardado y la canción siguiente, p. ej. al tocar Tus me gusta tras ver un video,
+  // empezaba a mitad: en la misma fracción en que iba la anterior)
+  useEffect(() => {
+    pendingSeekRef.current = -1
+  }, [currentVideo?.id])
   const currentId = currentVideo?.id
   // Radio en vivo: siempre por <audio> con su stream directo
   const isLive = !!currentVideo?.streamUrl

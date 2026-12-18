@@ -155,6 +155,17 @@ interface MusicActions {
 type MusicStore = MusicState & MusicActions
 
 /**
+ * Sin el segundo de inicio de una sola vez: «startAt» (un video que pasó a audio desde el segundo
+ * en que iba) y «forceAudio» valen para ESA vez. Guardados en Me gusta o en el historial, la
+ * canción empezaba siempre a mitad (p. ej. en el segundo 20) al tocarla después
+ */
+function once<T extends MusicVideo>(v: T): T {
+  if (!('startAt' in v) && !('forceAudio' in v)) return v
+  const { startAt: _s, forceAudio: _f, ...rest } = v as T & { startAt?: number; forceAudio?: boolean }
+  return rest as T
+}
+
+/**
  * «Artista - Canción»: separa en el primer guion que NO está dentro de un paréntesis o corchete.
  * («Hellraiser (30th Anniversary Edition - Official Animated Video)» no tiene artista en el
  * título: antes se cortaba ahí y la canción quedaba como «Official Animated Video)»)
@@ -304,8 +315,10 @@ export const useMusicStore = create<MusicStore>()(
 
       play: (all, startIndex0 = 0) => {
         // Lo oculto («No me interesa») no entra a la cola, salvo la canción que se tocó a propósito
-        const start0 = all[startIndex0]
-        const videos = all.filter((v, i) => i === startIndex0 || !isBlocked(v))
+        // (el segundo de inicio solo vale para la que se tocó; las demás empiezan desde 0)
+        const all1 = all.map((v, i) => (i === startIndex0 ? v : once(v)))
+        const start0 = all1[startIndex0]
+        const videos = all1.filter((v, i) => i === startIndex0 || !isBlocked(v))
         const startIndex = start0 ? Math.max(0, videos.indexOf(start0)) : 0
         const start = videos[startIndex]
         // En aleatorio: suena la elegida y después el resto de la lista en orden al azar
@@ -498,7 +511,7 @@ export const useMusicStore = create<MusicStore>()(
         const { saved } = get()
         if (saved.some((t) => t.id === video.id)) return
         const meta = parseTrackMeta(video)
-        const track: SavedTrack = { ...video, savedAt: Date.now(), artist: meta.artist, album: meta.album }
+        const track: SavedTrack = { ...once(video), savedAt: Date.now(), artist: meta.artist, album: meta.album }
         set({ saved: [track, ...saved] })
       },
 
@@ -519,7 +532,7 @@ export const useMusicStore = create<MusicStore>()(
           // Sin cuenta (modo limitado): Me gusta tiene tope
           if (saved.length >= LIMITS.liked && gateBlocks(`guardar más de ${LIMITS.liked} canciones en Me gusta`)) return
           const meta = parseTrackMeta(video)
-          const track: SavedTrack = { ...video, savedAt: Date.now(), artist: meta.artist, album: meta.album }
+          const track: SavedTrack = { ...once(video), savedAt: Date.now(), artist: meta.artist, album: meta.album }
           set({ saved: [track, ...saved] })
         }
       },
@@ -557,7 +570,7 @@ export const useMusicStore = create<MusicStore>()(
         const { history } = get()
         const existing = history.find((h) => h.id === video.id)
         const entry: HistoryEntry = {
-          ...video,
+          ...once(video),
           artist: meta.artist,
           album: meta.album,
           playedAt: Date.now(),
@@ -620,8 +633,9 @@ export const useMusicStore = create<MusicStore>()(
             channelTitle: decodeEntities(v.channelTitle),
           })
           state.queue = state.queue.map(clean)
-          state.history = state.history.map(clean)
-          state.saved = state.saved.map(clean)
+          // (Me gusta y el historial que quedaron con un segundo de inicio: desde 0)
+          state.history = state.history.map((v) => once(clean(v)))
+          state.saved = state.saved.map((v) => once(clean(v)))
           state.savedAlbums = state.savedAlbums ?? []
           // Antes, guardar un álbum le ponía ♥ a cada canción: se separan una vez
           if (!state.albumsSplit) {
