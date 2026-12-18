@@ -550,6 +550,35 @@ export default function MusicPlayerBar() {
   }, [isLocalFile, currentId])
   // Mientras se busca el video de una canción pendiente se muestra "cargando" (como el modo audio)
   const isPending = !!currentVideo?.pending
+  // Canciones de archivos (discos de Internet Archive, MP3 de enlaces): se busca su video en YouTube
+  // (artista + canción + duración) para poder verlo en el reproductor. La canción sigue sonando del
+  // archivo y la imagen del video va pegada a ella
+  const [matchVid, setMatchVid] = useState<Record<string, string | null>>({})
+  const matchVidRef = useRef(matchVid)
+  matchVidRef.current = matchVid
+  const videoIdOf = useCallback(
+    (t: MusicVideo | null | undefined) => ytIdOf(t) ?? (t ? matchVidRef.current[t.id] ?? null : null),
+    []
+  )
+  useEffect(() => {
+    const v = currentVideo
+    if (!v || !v.audioUrl || v.streamUrl || v.pending || isLocalFile || ytIdOf(v) || v.id in matchVidRef.current) return
+    const id = v.id
+    // Se espera un poco: así no se busca nada al pasar canciones rápido y ya se sabe la duración
+    const t = window.setTimeout(() => {
+      const st = useMusicStore.getState()
+      if (st.queue[st.currentIndex]?.id !== id) return
+      const artist = parseTrackMeta(v).artist || v.channelTitle || ''
+      const title = (splitTitle(v.title).song || v.title).replace(/^\s*\d{1,3}\s*[-.)]\s+/, '')
+      const d = Math.round(st.duration > 0 ? st.duration : 0)
+      fetch(`/api/catalog/resolve?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&d=${d}`)
+        .then((r) => (r.ok ? r.json() : { id: null }))
+        .then((r: { id?: string | null }) => setMatchVid((m) => ({ ...m, [id]: r.id && /^[A-Za-z0-9_-]{11}$/.test(r.id) ? r.id : null })))
+        .catch(() => {})
+    }, 2500)
+    return () => window.clearTimeout(t)
+  }, [currentId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const currentMatch = currentVideo ? matchVid[currentVideo.id] ?? null : null
   // Inicio rápido: si el audio para segundo plano tarda más de 2,5 s, la canción empieza con
   // YouTube y pasa al audio propio al bloquear la pantalla o salir de la app (si ya está listo).
   // Los videos (no canciones) se ven en la ventana chica; las canciones van en audio
@@ -605,7 +634,7 @@ export default function MusicPlayerBar() {
   const showInline = useCallback(() => {
     if (gateBlocks('ver el video de la canción en el reproductor')) return
     const st = useMusicStore.getState()
-    const id = ytIdOf(st.queue[st.currentIndex])
+    const id = videoIdOf(st.queue[st.currentIndex])
     if (!id) return
     const el = playerRef.current as unknown as HTMLMediaElement | null
     const start = el && isFinite(el.currentTime) ? el.currentTime : 0
@@ -787,7 +816,7 @@ export default function MusicPlayerBar() {
     if (!v) return
     const el = playerRef.current as unknown as HTMLMediaElement | null
     const startTime = el && isFinite(el.currentTime) ? el.currentTime : 0
-    const id = ytIdOf(v)
+    const id = videoIdOf(v)
     if (!id) return
     // App de Android: el video en el reproductor grande, solo imagen pegada a la canción (sin cortes)
     if (syncedVideoUrl(id) && useAudioRef.current && !castingMusicRef.current) {
@@ -802,7 +831,7 @@ export default function MusicPlayerBar() {
   const followVideo = useCallback((at?: number) => {
     const st = useMusicStore.getState()
     const v = st.queue[st.currentIndex]
-    const id = ytIdOf(v)
+    const id = videoIdOf(v)
     if (!v || !id) return setVideoModal(null)
     const el = playerRef.current as unknown as HTMLMediaElement | null
     const startTime = typeof at === 'number' ? at : el && isFinite(el.currentTime) ? el.currentTime + 0.8 : 0
@@ -2504,10 +2533,10 @@ export default function MusicPlayerBar() {
   // la canción (que sigue sonando en el teléfono; al cambiar de canción sigue con la de la nueva)
   useEffect(() => {
     if (!alwaysVideo || !isNativeApp() || !isFullOpen || !useAudio || isLive || inlineRef.current) return
-    const id = ytIdOf(currentVideo)
+    const id = videoIdOf(currentVideo)
     if (!id || !syncedVideoUrl(id)) return
     showInline()
-  }, [alwaysVideo, isFullOpen, currentId, useAudio, isLive]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [alwaysVideo, isFullOpen, currentId, useAudio, isLive, currentMatch]) // eslint-disable-line react-hooks/exhaustive-deps
   const openFull = useCallback(() => {
     setIsFullOpen(true)
     // Entrada en el historial para que el botón "atrás" de Android cierre el reproductor.
@@ -2552,16 +2581,24 @@ export default function MusicPlayerBar() {
   // carátula si no tiene); al cerrar el reproductor sigue la canción desde donde iba el video
   useEffect(() => {
     if (!inlineRef.current) return
-    const id = ytIdOf(currentVideo)
+    const id = videoIdOf(currentVideo)
     if (id === inlineRef.current.id) return
     // Otra canción: suena su audio hasta que su video arranque
     videoOwnsRef.current = false
+    // Canción de archivo cuyo video aún se está buscando: aparece solo cuando se encuentre
+    videoWaitRef.current = !id && currentVideo?.audioUrl && !(currentVideo.id in matchVidRef.current) ? currentVideo.id : null
     if (!id) return setInline(null)
     const native = !!syncedVideoUrl(id) && useAudioRef.current
     // (App: si la nueva no tiene el video de la app, vuelve a la carátula; nunca YouTube)
     if (!native && isNativeApp()) return setInline(null)
     setInline({ id, start: 0, place: inlineRef.current.place, native })
   }, [currentId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const videoWaitRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!currentMatch || !currentVideo || videoWaitRef.current !== currentVideo.id) return
+    videoWaitRef.current = null
+    if (!inlineRef.current) showInline()
+  }, [currentMatch]) // eslint-disable-line react-hooks/exhaustive-deps
   // Al minimizar el reproductor con el video puesto: el video no se pierde. Si se ve en la TV, se
   // abre la ventana de videos (lo que va en la TV, su tiempo y los que siguen en la cola); si se ve
   // en el teléfono, sigue en la ventana flotante sobre la app
@@ -2597,7 +2634,7 @@ export default function MusicPlayerBar() {
       } else if (resume) {
         const st = useMusicStore.getState()
         const el = playerRef.current as unknown as HTMLMediaElement | null
-        if (ytIdOf(st.queue[st.currentIndex]) === resume.id) setInline({ id: resume.id, start: el && isFinite(el.currentTime) ? el.currentTime : 0, place: resume.place })
+        if (videoIdOf(st.queue[st.currentIndex]) === resume.id) setInline({ id: resume.id, start: el && isFinite(el.currentTime) ? el.currentTime : 0, place: resume.place })
         resume = null
       }
     }
@@ -3167,7 +3204,7 @@ export default function MusicPlayerBar() {
 
   // ¿La canción tiene video de YouTube? (no radios, archivos ni canciones aún sin buscar)
   // Como en Spotify: canción o video. También las convertidas a audio o descargadas (su video sigue en YouTube)
-  const canWatchVideo = !!currentVideo && !isLive && !isLocalFile && !isPending && !!ytIdOf(currentVideo)
+  const canWatchVideo = !!currentVideo && !isLive && !isLocalFile && !isPending && !!videoIdOf(currentVideo)
 
   // Cola: se cierra deslizando hacia abajo
   // Cola abierta desde el reproductor grande: al cerrarla se vuelve a él (antes te sacaba)
