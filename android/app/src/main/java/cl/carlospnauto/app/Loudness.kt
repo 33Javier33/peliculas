@@ -67,13 +67,55 @@ object Loudness {
         }
     }
 
+    private const val HEAD_MAX = 1_536 * 1024
+
+    /** Los primeros ~1,5 MB de la canción (o menos si es más corta), con tiempo límite */
+    private fun fetchHead(src: String): ByteArray? {
+        val c = (java.net.URL(src).openConnection() as java.net.HttpURLConnection).apply {
+            setRequestProperty("Range", "bytes=0-${HEAD_MAX - 1}")
+            connectTimeout = 8000
+            readTimeout = 8000
+        }
+        try {
+            if (c.responseCode != 200 && c.responseCode != 206) return null
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(32 * 1024)
+            val started = System.currentTimeMillis()
+            c.inputStream.use { inp ->
+                while (out.size() < HEAD_MAX && System.currentTimeMillis() - started < 15000) {
+                    val n = inp.read(buf, 0, minOf(buf.size, HEAD_MAX - out.size()))
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+            return if (out.size() > 64 * 1024) out.toByteArray() else null
+        } catch (e: Exception) {
+            return null
+        } finally {
+            runCatching { c.disconnect() }
+        }
+    }
+
     /** Nivel (dBFS RMS) de los primeros ~45 s, con «compuerta» como la medida LUFS: los silencios
      *  y las partes muy suaves no bajan el promedio */
     private fun measure(src: String): Float? {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            ex.setDataSource(src)
+            // Solo el comienzo (lo que hace falta para 45 s): antes se le daba la dirección al lector
+            // de Android, que por su cuenta bajaba muchos MB por adelantado. Con un video de una hora
+            // se quedaba descargando y le quitaba internet a la canción siguiente (tardaba en sonar)
+            val head = fetchHead(src) ?: return null
+            ex.setDataSource(object : android.media.MediaDataSource() {
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= head.size) return -1
+                    val n = minOf(size.toLong(), head.size - position).toInt()
+                    System.arraycopy(head, position.toInt(), buffer, offset, n)
+                    return n
+                }
+                override fun getSize(): Long = head.size.toLong()
+                override fun close() {}
+            })
             val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: return null
             ex.selectTrack(track)
             val fmt = ex.getTrackFormat(track)
