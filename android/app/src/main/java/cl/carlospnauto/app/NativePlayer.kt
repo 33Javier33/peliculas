@@ -533,12 +533,14 @@ object NativePlayer {
             itemReason = cmdItem ?: if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) "auto" else "next"
             cmdItem = null
             onNewItem()
+            pokePage(true)
         }
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_READY) sSeeking = false
             if (state == Player.STATE_ENDED) endGen++
             snap()
+            if (state == Player.STATE_ENDED) pokePage(true)
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -555,6 +557,8 @@ object NativePlayer {
                 cmdPause = null
                 NativeEq.playPaused()
                 report()
+                snap()
+                pokePage(true)
             }
             snap()
         }
@@ -611,7 +615,10 @@ object NativePlayer {
             }
             err = error.errorCodeName
             errGen++
+            errAt = SystemClock.elapsedRealtime()
+            errItem = itemGen
             snap()
+            pokePage(true)
         }
     }
 
@@ -631,6 +638,100 @@ object NativePlayer {
         }
     }
 
+    // ===== Con la app en segundo plano =====
+    // Android frena los relojes de la página cuando la app no se ve (tras unos minutos, una vez por
+    // minuto): lo que la página vigila (pasar de canción, una canción que falló o se trabó, la lista
+    // que sigue) quedaba atrasado y la música se congelaba hasta volver a la app. Ahora el teléfono
+    // despierta a la página en cada cambio y cada segundo, y si aun así no reacciona, se arregla solo.
+
+    private var pokeAt = 0L
+    private var errAt = 0L
+    private var errItem = -1
+    private var stallSince = 0L
+    private var stallPos = -1L
+    private var stallFixed = -1
+    private var hiddenSince = 0L
+
+    /** La página revisa YA lo que pasó en el teléfono (sin esperar a su reloj frenado) */
+    private fun pokePage(now: Boolean) {
+        if (!inUse || MainActivity.isShown()) return
+        val t = SystemClock.elapsedRealtime()
+        if (!now && t - pokeAt < 1000) return
+        pokeAt = t
+        runCatching { MainActivity.evalOnPage("window.__cpnNpTick&&window.__cpnNpTick();0") { } }
+    }
+
+    private fun online(): Boolean = runCatching {
+        val cm = app?.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
+    private fun guardBackground(p: ExoPlayer) {
+        val now = SystemClock.elapsedRealtime()
+        if (!inUse || MainActivity.isShown()) {
+            hiddenSince = 0L
+            stallSince = 0L
+            return
+        }
+        if (hiddenSince == 0L) hiddenSince = now
+        val busy = p.playWhenReady || p.playbackState == Player.STATE_ENDED || p.playerError != null
+        if (busy) pokePage(false)
+        if (isRadio() || p.mediaItemCount == 0) return
+
+        // Falló y la página (dormida) no hizo nada en 6 s: pasa a la siguiente él mismo
+        if (p.playerError != null && errItem == itemGen && now - errAt > 6000 && upcoming.isNotEmpty() && online()) {
+            Log.w(TAG, "Falló y la página no reaccionó: siguiente desde el teléfono")
+            errItem = -1
+            next()
+            // (tras un error queda detenido: se vuelve a preparar con la siguiente)
+            main.post { exo?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare() } }
+            return
+        }
+
+        // Trabada cargando (sin error y sin avanzar) con la página dormida
+        val pos = p.currentPosition
+        if (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING && p.playerError == null) {
+            if (stallSince == 0L || pos != stallPos) {
+                stallSince = now
+                stallPos = pos
+            } else if (pos < 1000) {
+                // Aún no empieza (el teléfono la sigue buscando): recargarla cortaría esa búsqueda y
+                // empezaría de cero. Solo si en 45 s no arrancó, pasa a la siguiente
+                if (now - stallSince > 45000 && upcoming.isNotEmpty() && online()) {
+                    Log.w(TAG, "No arrancó en 45 s en segundo plano: siguiente desde el teléfono")
+                    stallSince = 0L
+                    next()
+                }
+            } else if (now - stallSince > 15000 && stallFixed != itemGen && online()) {
+                // Una vez por canción: se vuelve a pedir desde el mismo segundo
+                Log.w(TAG, "Trabada 15 s en segundo plano: se vuelve a cargar desde ${pos} ms")
+                stallFixed = itemGen
+                stallSince = now
+                val u = uriAt(p, p.currentMediaItemIndex)
+                val mid = p.currentMediaItem?.mediaId.orEmpty()
+                if (u.isNotEmpty()) {
+                    p.setMediaItem(item(u, mid), pos)
+                    p.prepare()
+                    ensureNext()
+                    snap()
+                }
+            } else if (now - stallSince > 20000 && stallFixed == itemGen && upcoming.isNotEmpty() && online()) {
+                Log.w(TAG, "Sigue trabada tras recargar: siguiente desde el teléfono")
+                stallSince = 0L
+                next()
+            }
+        } else stallSince = 0L
+
+        // Volumen en cero que dejó la página al irse (un traspaso que no terminó): con la app fuera
+        // de la vista más de 20 s y sonando, vuelve el volumen de siempre
+        if (pageVolume <= 0f && p.playWhenReady && now - hiddenSince > 20000 && !NativeResume.active) {
+            val v = runCatching { app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.getFloat("vol", 1f) }.getOrNull() ?: 1f
+            Log.w(TAG, "Volumen en 0 con la app fuera de la vista: vuelve a $v")
+            pageVolume = if (v > 0f) v else 1f
+            applyVolume()
+        }
+    }
+
     // Mientras suena: posición al día y aviso de que hay sonido (así nada lo trae adelante)
     private val ticker = object : Runnable {
         override fun run() {
@@ -639,6 +740,7 @@ object NativePlayer {
             if (p.isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
             checkRadio(p)
             runCatching { watchSound(p) }
+            runCatching { guardBackground(p) }
             main.postDelayed(this, if (p.isPlaying) 250L else 1000L)
         }
     }

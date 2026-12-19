@@ -211,7 +211,7 @@ function sendUpcoming() {
   const n = np()
   if (!n || !getNativePlayerPref()) return
   window.clearTimeout(upTimer)
-  upTimer = window.setTimeout(() => {
+  const run = () => {
     const st = useMusicStore.getState()
     const items: unknown[] = []
     for (const t of st.queue.slice(st.currentIndex + 1, st.currentIndex + 8)) {
@@ -223,7 +223,11 @@ function sendUpcoming() {
     try {
       n.npUpcoming(JSON.stringify({ items, repeatOne: st.repeatMode === 'one', normalize: getNormalize() }))
     } catch {}
-  }, 250)
+  }
+  // Con la app fuera de la vista los relojes de la página van frenados (hasta un minuto): se manda
+  // al momento, si no el teléfono podía terminar la canción sin saber cuál sigue
+  if (document.visibilityState === 'hidden') run()
+  else upTimer = window.setTimeout(run, 250)
 }
 
 // ===== «Siguiente» / «Anterior»: el teléfono cambia AL INSTANTE =====
@@ -756,6 +760,9 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     if (s.playing || performance.now() < seekingUntil + 300) fire('timeupdate')
   }
   let timer = window.setInterval(tick, 250)
+  // El teléfono la llama en cada cambio (y cada segundo con la app fuera de la vista): así la página
+  // reacciona al momento aunque Android tenga frenados sus relojes
+  ;(window as unknown as { __cpnNpTick?: () => void }).__cpnNpTick = tick
   const onVis = () => {
     // Al volver a la app: primero se pone al día con el teléfono (antes que el resto de la página)
     if (document.visibilityState === 'visible') {
@@ -768,6 +775,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   function stop() {
     window.clearInterval(timer)
     timer = 0
+    const w = window as unknown as { __cpnNpTick?: () => void }
+    if (w.__cpnNpTick === tick) delete w.__cpnNpTick
     document.removeEventListener('visibilitychange', onVis, true)
     window.removeEventListener('pointerdown', onGesture, true)
     window.removeEventListener('keydown', onGesture, true)
