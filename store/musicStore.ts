@@ -160,8 +160,10 @@ type MusicStore = MusicState & MusicActions
  * canción empezaba siempre a mitad (p. ej. en el segundo 20) al tocarla después
  */
 function once<T extends MusicVideo>(v: T): T {
-  if (!('startAt' in v) && !('forceAudio' in v)) return v
-  const { startAt: _s, forceAudio: _f, ...rest } = v as T & { startAt?: number; forceAudio?: boolean }
+  // («isVideo»: el video que se seguía viendo en la ventana chica; guardado en Me gusta o en el
+  // historial convertía la canción en video y en la app el teléfono se detenía al llegar a ella)
+  if (!('startAt' in v) && !('forceAudio' in v) && !('isVideo' in v)) return v
+  const { startAt: _s, forceAudio: _f, isVideo: _v, ...rest } = v as T & { startAt?: number; forceAudio?: boolean; isVideo?: boolean }
   return rest as T
 }
 

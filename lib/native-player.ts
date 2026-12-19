@@ -408,7 +408,12 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     // Sin dirección por un instante (la página busca la de la canción nueva): el teléfono sigue
     // sonando; si en 2 s no llega otra, se suelta
     if (!src && phone) {
-      clearTimer = window.setTimeout(() => toWeb(''), 2000)
+      // Con la app fuera de la vista no se suelta nunca: el teléfono es lo único que puede sonar
+      // (soltarlo lo dejaba mudo con la notificación corriendo)
+      if (document.visibilityState === 'hidden') return
+      clearTimer = window.setTimeout(() => {
+        if (document.visibilityState !== 'hidden') toWeb('')
+      }, 2000)
       return
     }
     if (!isPhoneSrc(src)) return toWeb(src)

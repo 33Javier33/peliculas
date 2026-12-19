@@ -590,7 +590,9 @@ export default function MusicPlayerBar() {
   const asVideo =
     !!currentVideo &&
     !(currentVideo as { forceAudio?: boolean }).forceAudio &&
-    (!!currentVideo.isVideo ||
+    // (App: un video suena siempre desde el teléfono, como las canciones; su imagen se ve con
+    // «Video», pegada al sonido. Nunca el reproductor de YouTube, que detenía el teléfono)
+    ((!!currentVideo.isVideo && !isNativeApp()) ||
       // (App: las canciones suenan SIEMPRE desde el teléfono; «Ver siempre el video» muestra la
       // imagen pegada a la canción, más abajo. Antes la canción pasaba a ser un video de la página:
       // el teléfono se quedaba sin control y seguía sonando la anterior al tocar «Siguiente»)
@@ -871,6 +873,8 @@ export default function MusicPlayerBar() {
   // antes la anterior seguía sonando: «Siguiente» no cambiaba nada hasta pausar y dar play)
   useEffect(() => {
     if (useAudio || !currentId || !nativePlayerOn()) return
+    // Con la app fuera de la vista nunca se detiene el teléfono: es lo único que puede sonar
+    if (document.visibilityState === 'hidden') return
     try {
       ;(getNative() as unknown as { npSrc?: (s: string, i: string, m: string | null) => void } | null)?.npSrc?.('', '', null)
     } catch {}
