@@ -122,14 +122,15 @@ export default function QuickAccessGrid() {
       tracks: () => [...useMusicStore.getState().saved].sort((a, b) => b.savedAt - a.savedAt),
       ids: new Set(savedNow.map((t) => t.id)),
     }
-    if (liked.length) list.push(likedTile)
     // Lo último que sonó (o se creó/guardó) primero
     const when = (t: Tile) => Math.max(played[t.key] || 0, t.at)
     const seen = new Set<string>()
-    return list
+    const rest = list
       .sort((a, b) => when(b) - when(a))
       .filter((t) => !seen.has(t.title.toLowerCase()) && seen.add(t.title.toLowerCase()))
-      .slice(0, 8)
+    // Tus me gusta siempre a mano, primera (como en Spotify): antes, al guardar varios discos, se
+    // iba fuera de los 8 accesos
+    return (liked.length ? [likedTile, ...rest] : rest).slice(0, 8)
   }, [liked, savedAlbums, playlists, artists, linkAlbums, played])
 
   // ¿Qué acceso está sonando? (la canción actual es de ahí y casi toda la cola también)

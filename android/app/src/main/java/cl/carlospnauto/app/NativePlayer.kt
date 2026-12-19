@@ -649,7 +649,9 @@ object NativePlayer {
     private var errItem = -1
     private var stallSince = 0L
     private var stallPos = -1L
-    private var stallFixed = -1
+    private var stallBuf = -1L
+    private var stallItem = -1
+    private var stallTries = 0
     private var hiddenSince = 0L
 
     /** La página revisa YA lo que pasó en el teléfono (sin esperar a su reloj frenado) */
@@ -674,8 +676,9 @@ object NativePlayer {
             return
         }
         if (hiddenSince == 0L) hiddenSince = now
-        val busy = p.playWhenReady || p.playbackState == Player.STATE_ENDED || p.playerError != null
-        if (busy) pokePage(false)
+        // (sonando bien no hace falta: la página queda tranquila como siempre)
+        val needs = p.playbackState == Player.STATE_ENDED || p.playerError != null || (p.playWhenReady && !p.isPlaying)
+        if (needs) pokePage(false)
         if (isRadio() || p.mediaItemCount == 0) return
 
         // Falló y la página (dormida) no hizo nada en 6 s: pasa a la siguiente él mismo
@@ -688,39 +691,38 @@ object NativePlayer {
             return
         }
 
-        // Trabada cargando (sin error y sin avanzar) con la página dormida
+        // Trabada cargando: quiere sonar, no avanza y no llega nada (ni un byte más) con la página
+        // dormida. La notificación sigue corriendo (cuenta sola), pero no suena. Se hace lo mismo que
+        // arreglaba tocar la barra: pedirla de nuevo desde el mismo segundo (a los 8 s, y otra vez
+        // cada 10 s, hasta 3 veces); si así tampoco, pasa a la siguiente
         val pos = p.currentPosition
+        val buf = p.bufferedPosition
         if (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING && p.playerError == null) {
-            if (stallSince == 0L || pos != stallPos) {
+            if (stallSince == 0L || pos != stallPos || buf > stallBuf + 200) {
                 stallSince = now
                 stallPos = pos
-            } else if (pos < 1000) {
-                // Aún no empieza (el teléfono la sigue buscando): recargarla cortaría esa búsqueda y
-                // empezaría de cero. Solo si en 45 s no arrancó, pasa a la siguiente
-                if (now - stallSince > 45000 && upcoming.isNotEmpty() && online()) {
-                    Log.w(TAG, "No arrancó en 45 s en segundo plano: siguiente desde el teléfono")
+                stallBuf = buf
+                if (stallItem != itemGen) {
+                    stallItem = itemGen
+                    stallTries = 0
+                }
+            } else if (now - stallSince > (if (stallTries == 0) 8000L else 10000L) && online()) {
+                if (stallTries < 3) {
+                    stallTries++
+                    Log.w(TAG, "Trabada cargando en segundo plano: se pide de nuevo desde $pos ms (intento $stallTries)")
+                    stallSince = now
+                    p.seekTo(pos)
+                    snap()
+                } else if (upcoming.isNotEmpty() || p.mediaItemCount > p.currentMediaItemIndex + 1) {
+                    Log.w(TAG, "Sigue trabada: siguiente desde el teléfono")
                     stallSince = 0L
                     next()
                 }
-            } else if (now - stallSince > 15000 && stallFixed != itemGen && online()) {
-                // Una vez por canción: se vuelve a pedir desde el mismo segundo
-                Log.w(TAG, "Trabada 15 s en segundo plano: se vuelve a cargar desde ${pos} ms")
-                stallFixed = itemGen
-                stallSince = now
-                val u = uriAt(p, p.currentMediaItemIndex)
-                val mid = p.currentMediaItem?.mediaId.orEmpty()
-                if (u.isNotEmpty()) {
-                    p.setMediaItem(item(u, mid), pos)
-                    p.prepare()
-                    ensureNext()
-                    snap()
-                }
-            } else if (now - stallSince > 20000 && stallFixed == itemGen && upcoming.isNotEmpty() && online()) {
-                Log.w(TAG, "Sigue trabada tras recargar: siguiente desde el teléfono")
-                stallSince = 0L
-                next()
             }
-        } else stallSince = 0L
+        } else {
+            stallSince = 0L
+            if (p.isPlaying) stallTries = 0
+        }
 
         // Volumen en cero que dejó la página al irse (un traspaso que no terminó): con la app fuera
         // de la vista más de 20 s y sonando, vuelve el volumen de siempre
