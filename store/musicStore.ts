@@ -100,6 +100,8 @@ interface MusicState {
   // Populated after zustand rehydrates from localStorage on the client.
   // Used by the player bar to resume the previous playback position.
   resumeAt: number
+  /** Cuántas veces se puso a sonar una lista nueva (para «lo último que escuchaste» del inicio) */
+  playGen: number
   /** Pista que ya está sonando de verdad (para mostrar "cargando" en la tarjeta tocada) */
   soundingId: string | null
   hasHydrated: boolean
@@ -312,6 +314,7 @@ export const useMusicStore = create<MusicStore>()(
       fullPlayerRequested: false,
       shuffle: false,
       resumeAt: 0,
+      playGen: 0,
       soundingId: null,
       hasHydrated: false,
 
@@ -329,7 +332,7 @@ export const useMusicStore = create<MusicStore>()(
             ? [start, ...shuffled(videos.filter((_, i) => i !== startIndex))]
             : videos
         const currentIndex = queue === videos ? startIndex : 0
-        set({ queue, currentIndex, isPlaying: true, isVisible: true, played: 0, duration: 0, resumeAt: 0 })
+        set({ queue, currentIndex, isPlaying: true, isVisible: true, played: 0, duration: 0, resumeAt: 0, playGen: get().playGen + 1 })
         if (start) get().recordPlay(start)
       },
 

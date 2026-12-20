@@ -10,6 +10,7 @@ import { useMusicStore } from '@/store/musicStore'
 import { usePlaylistStore } from '@/store/playlistStore'
 import { useFollowStore } from '@/store/followStore'
 import { useLinksStore } from '@/store/linksStore'
+import { readRecent, RECENT_EVENT, type RecentCtx } from '@/lib/recent-contexts'
 
 // Accesos rápidos (como en Spotify): Tus me gusta, tus playlists, artistas que sigues y discos
 // guardados, en dos columnas. Como en Spotify:
@@ -71,6 +72,14 @@ export default function QuickAccessGrid() {
   const linkAlbums = useLinksStore((s) => s.albums)
   const [played, setPlayed] = useState<Record<string, number>>({})
   useEffect(() => setPlayed(readPlayed()), [])
+  // Lo último que escuchaste (aunque no lo hayas guardado), como en Spotify
+  const [recent, setRecent] = useState<RecentCtx[]>([])
+  useEffect(() => {
+    const load = () => setRecent(readRecent())
+    load()
+    window.addEventListener(RECENT_EVENT, load)
+    return () => window.removeEventListener(RECENT_EVENT, load)
+  }, [])
 
   const tiles = useMemo(() => {
     const list: Tile[] = []
@@ -112,6 +121,25 @@ export default function QuickAccessGrid() {
         },
       })
     }
+    // Lo escuchado hace poco: si ya está (guardado o seguido) sube a su lugar; si no, se agrega
+    for (const r of recent) {
+      const same = list.find((t) => t.href === r.href)
+      if (same) {
+        same.at = Math.max(same.at, r.at)
+        continue
+      }
+      list.push({
+        key: `r-${r.key}`,
+        href: r.href,
+        title: r.title,
+        image: r.image,
+        round: r.round,
+        icon: 'disc',
+        at: r.at,
+        tracks: () => r.tracks,
+        ids: new Set(r.tracks.map((t) => t.id)),
+      })
+    }
     const savedNow = useMusicStore.getState().saved
     const likedTile: Tile = {
       key: 'liked',
@@ -131,7 +159,7 @@ export default function QuickAccessGrid() {
     // Tus me gusta siempre a mano, primera (como en Spotify): antes, al guardar varios discos, se
     // iba fuera de los 8 accesos
     return (liked.length ? [likedTile, ...rest] : rest).slice(0, 8)
-  }, [liked, savedAlbums, playlists, artists, linkAlbums, played])
+  }, [liked, savedAlbums, playlists, artists, linkAlbums, played, recent])
 
   // ¿Qué acceso está sonando? (la canción actual es de ahí y casi toda la cola también)
   const queue = useMusicStore((s) => s.queue)

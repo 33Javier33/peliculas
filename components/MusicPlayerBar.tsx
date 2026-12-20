@@ -1,5 +1,6 @@
 'use client'
 import { isIOS } from '@/lib/ios'
+import { trackRecentContexts } from '@/lib/recent-contexts'
 import { phoneVideoHeight, getVideoQuality } from '@/lib/video-quality'
 import { useTrackLiked } from '@/lib/track-liked'
 import SwipeRow from '@/components/SwipeRow'
@@ -669,6 +670,8 @@ export default function MusicPlayerBar() {
     startTiming()
     // La radio aprende de lo que saltas y de lo que escuchas entero
     startTaste()
+    // Lo último que escuchaste (discos, artistas, playlists, radios): para los accesos del inicio
+    trackRecentContexts()
   }, [])
   /** Del video a la canción, desde el mismo segundo (sin salir del reproductor) */
   const backToSong = useCallback((t?: number) => {
