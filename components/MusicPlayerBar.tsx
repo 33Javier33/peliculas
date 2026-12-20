@@ -513,19 +513,26 @@ export default function MusicPlayerBar() {
     const direct = currentVideo?.audioUrl
     if (!direct) return [] as string[]
     const list: string[] = []
+    // App de Android con el reproductor del teléfono: un disco de archive.org suena desde el teléfono
+    // de entrada (igual que las siguientes de la lista). Antes se probaba primero la dirección
+    // directa en la pantalla: eso detenía el teléfono y, si archive.org tardaba, se esperaban hasta
+    // 40 s antes de pasarle la canción al teléfono (casi un minuto en sonar al tocar un disco)
+    const viaPhone = nativeFileUrl(direct)
+    const phoneFirst = !!viaPhone && nativePlayerOn()
     if (offlineUrl && offlineUrl.key === direct) list.push(offlineUrl.url)
+    else if (phoneFirst) list.push(viaPhone!)
     else if (preUrl) list.push(preUrl)
     // Convertida de YouTube (/api/stream?id=…): en la app de Android, desde el propio teléfono
     const ytConv = direct.match(/^\/api\/stream\?id=([A-Za-z0-9_-]{11})/)
     const ytLocal = ytConv ? nativeAudioUrl(ytConv[1]) : null
     if (ytLocal) list.push(ytLocal)
     // Alta calidad: el original de archive.org (FLAC / MP3 320) antes que la copia liviana
-    if (hqArchive && isArchiveFile(direct)) list.push(`/api/archive-best?stream=1&u=${encodeURIComponent(direct)}`)
+    // (en la app con el teléfono a cargo no: sonaría en la pantalla y detendría el teléfono)
+    if (hqArchive && isArchiveFile(direct) && !phoneFirst) list.push(`/api/archive-best?stream=1&u=${encodeURIComponent(direct)}`)
     // Directo primero (comprobado en todos los navegadores, con ecualizador incluido); por el
     // teléfono queda de respaldo (en algunos Android ese camino no suena y saltaba las canciones)
     list.push(direct)
-    const viaPhone = nativeFileUrl(direct)
-    if (viaPhone) list.push(viaPhone)
+    if (viaPhone && !phoneFirst) list.push(viaPhone)
     if (/^https?:\/\//.test(direct)) list.push(`/api/link-audio?u=${encodeURIComponent(direct)}`)
     return list
   }, [currentVideo?.audioUrl, offlineUrl, preUrl, hqArchive])
