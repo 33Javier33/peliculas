@@ -78,19 +78,36 @@ private val SCREENS = listOf(
     "Negativa roja" to Screen(Color.rgb(32, 8, 8), Color.rgb(16, 2, 2), Color.rgb(255, 86, 72), true),
     "Negativa verde" to Screen(Color.rgb(8, 26, 12), Color.rgb(2, 12, 4), Color.rgb(116, 255, 144), true),
 )
-private val SCREEN = Choice("pantalla", "Color de la pantalla", SCREENS.map { it.first to it.second.top })
+// Pantalla «Electroluminiscente» (verde grisácea, la de la foto) por defecto
+private val SCREEN = Choice("pantalla", "Color de la pantalla", SCREENS.map { it.first to it.second.top }, default = 1)
 
-/** Aro, líneas, rayitas y el texto chico de color */
-private data class Accent(val ring: Int, val bars: Int, val dashes: Int, val label: Int)
-
-private val ACCENTS = listOf(
-    "Naranja y celeste" to Accent(Color.rgb(232, 142, 40), Color.rgb(60, 172, 242), Color.rgb(240, 222, 40), Color.rgb(236, 146, 44)),
-    "Azul y amarillo" to Accent(Color.rgb(44, 96, 240), Color.rgb(242, 212, 40), Color.rgb(40, 222, 232), Color.rgb(242, 184, 44)),
-    "Rojo y blanco" to Accent(Color.rgb(222, 44, 44), Color.rgb(236, 236, 236), Color.rgb(222, 44, 44), Color.rgb(230, 70, 70)),
-    "Verde y amarillo" to Accent(Color.rgb(64, 204, 96), Color.rgb(242, 212, 40), Color.rgb(64, 204, 96), Color.rgb(130, 224, 130)),
-    "Violeta y cian" to Accent(Color.rgb(150, 90, 240), Color.rgb(60, 220, 236), Color.rgb(236, 120, 220), Color.rgb(180, 130, 250)),
+// Colores independientes: el aro del borde, las líneas (bajo el nombre, la cajita del día y sobre la
+// marca) y las rayitas de las esquinas. Se elige cada uno por separado en Personalizar.
+private val RING = Choice(
+    "aro", "Color del aro del borde",
+    listOf(
+        "Azul" to Color.rgb(40, 140, 255), "Celeste" to Color.rgb(40, 200, 240), "Naranja" to Color.rgb(240, 140, 36),
+        "Rojo" to Color.rgb(228, 44, 44), "Verde" to Color.rgb(56, 204, 96), "Violeta" to Color.rgb(150, 90, 240),
+        "Amarillo" to Color.rgb(244, 210, 40), "Plata" to Color.rgb(200, 206, 214),
+    ),
 )
-private val ACCENT = Choice("acento", "Aro y líneas", ACCENTS.map { it.first to it.second.ring })
+private val LINES = Choice(
+    "lineas", "Color de las líneas",
+    listOf(
+        "Ámbar" to Color.rgb(242, 172, 36), "Amarillo" to Color.rgb(244, 212, 40), "Celeste" to Color.rgb(60, 190, 244),
+        "Azul" to Color.rgb(48, 110, 244), "Rojo" to Color.rgb(228, 52, 52), "Verde" to Color.rgb(64, 204, 96),
+        "Violeta" to Color.rgb(160, 100, 244), "Blanco" to Color.rgb(232, 232, 232),
+    ),
+)
+private val DASHES = Choice(
+    "rayitas", "Color de las rayitas",
+    listOf(
+        "Celeste" to Color.rgb(40, 196, 232), "Ámbar" to Color.rgb(242, 172, 36), "Amarillo" to Color.rgb(244, 212, 40),
+        "Rojo" to Color.rgb(228, 52, 52), "Verde" to Color.rgb(64, 204, 96), "Violeta" to Color.rgb(170, 110, 248),
+        "Blanco" to Color.rgb(232, 232, 232),
+    ),
+)
+private val UNDER = Choice("bajo_segundos", "Texto bajo los segundos", listOf("ALARM CHRONOGRAPH" to 0, "Próxima alarma" to 1))
 private val TOPLINE = Choice("linea", "Línea de arriba en la pantalla", listOf("Pasos y meta" to 0, "Próximo evento" to 1))
 private val GOAL = Choice("meta", "Meta de pasos", listOf("6.000" to 6000, "8.000" to 8000, "10.000" to 10000, "12.000" to 12000, "15.000" to 15000))
 private val AMB = Choice("bajo", "Bajo consumo", listOf("Esfera completa tenue" to 0, "Solo la hora" to 1))
@@ -102,9 +119,9 @@ object Config : FaceConfig {
         Spot(-0.33f, -0.57f, Action.MUSIC, "Nombre de arriba", hit = 0.12f),
         Spot(0f, 0.555f, Action.ALARMS, "Fecha", hit = 0.11f),
         Spot(0f, 0.72f, Action.MEDIA, "Marca de abajo", hit = 0.09f),
-        Spot(0.42f, 0.466f, Action.ALARMS, "Alarma (bajo los segundos)", hit = 0.09f),
+        Spot(0.40f, 0.447f, Action.ALARMS, "Alarma (bajo los segundos)", hit = 0.09f),
     )
-    override val choices = listOf(SCREEN, ACCENT, TOPLINE, GOAL, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
+    override val choices = listOf(SCREEN, RING, LINES, DASHES, UNDER, TOPLINE, GOAL, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -230,7 +247,7 @@ class ElectroRenderer(
         val r = min(b.width(), b.height()) / 2f
         val cx = b.exactCenterX()
         val cy = b.exactCenterY()
-        return RectF(cx - 0.78f * r, cy - 0.39f * r, cx + 0.78f * r, cy + 0.36f * r)
+        return RectF(cx - 0.765f * r, cy - 0.375f * r, cx + 0.765f * r, cy + 0.367f * r)
     }
 
     private fun a(c: Int, alpha: Int) = Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
@@ -312,91 +329,105 @@ class ElectroRenderer(
         val loc = Locale.getDefault()
         val is24 = DateFormat.is24HourFormat(context)
         val sc = SCREENS[Choices.index(context, SCREEN)].second
-        val acc = ACCENTS[Choices.index(context, ACCENT)].second
+        val ringC = Choices.value(context, RING)
+        val lineC = Choices.value(context, LINES)
+        val dashC = Choices.value(context, DASHES)
         val ink = if (ambient && sc.dark) a(sc.ink, 200) else sc.ink
-        val ghost = if (sc.dark) a(sc.ink, 26) else a(sc.ink, 20)
-        val white = Color.rgb(236, 236, 236)
+        // Segmentos apagados: apenas visibles, como en la foto
+        val ghost = if (sc.dark) a(sc.ink, 30) else a(sc.ink, 30)
+        val white = Color.rgb(240, 240, 240)
+        val gray = Color.rgb(150, 152, 156)
         Lcd.skew = 0f
 
         canvas.drawColor(Color.BLACK)
         val lcd = lcdRect(bounds)
 
         if (!simple) {
-            // ===== Esfera: negra con un aro de color =====
-            fill.shader = RadialGradient(cx, cy, r, Color.rgb(26, 26, 28), Color.rgb(6, 6, 7), Shader.TileMode.CLAMP)
+            // ===== Esfera negra =====
+            fill.shader = RadialGradient(cx, cy, r, Color.rgb(22, 22, 24), Color.rgb(4, 4, 5), Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r, fill)
             fill.shader = null
-            // Doble borde: aro de color en la orilla y, muy cerca por dentro, un aro fino blanco (fijo)
-            stroke.color = acc.ring
-            stroke.strokeWidth = r * 0.018f
-            canvas.drawCircle(cx, cy, r * 0.975f, stroke)
-            stroke.color = Color.rgb(232, 232, 232)
+            // ===== Aro del borde: banda de color con brillo, filete oscuro por fuera y aro plateado por dentro =====
+            stroke.shader = null
+            stroke.color = a(ringC, 70)
+            stroke.strokeWidth = r * 0.07f
+            canvas.drawCircle(cx, cy, r * 0.958f, stroke)
+            stroke.color = ringC
+            stroke.strokeWidth = r * 0.036f
+            canvas.drawCircle(cx, cy, r * 0.962f, stroke)
+            stroke.color = mix(ringC, Color.WHITE, 0.45f)
+            stroke.strokeWidth = r * 0.011f
+            canvas.drawCircle(cx, cy, r * 0.962f, stroke)
+            stroke.color = mix(ringC, Color.BLACK, 0.55f)
+            stroke.strokeWidth = r * 0.008f
+            canvas.drawCircle(cx, cy, r * 0.988f, stroke)
+            stroke.color = Color.rgb(176, 182, 190)
             stroke.strokeWidth = r * 0.006f
-            canvas.drawCircle(cx, cy, r * 0.947f, stroke)
+            canvas.drawCircle(cx, cy, r * 0.918f, stroke)
 
-            // ===== Arriba: nombre, barra, batería y pasos (medidas de la foto) =====
-            wide(canvas, "ELECTRO", X(-0.55f), Y(-0.625f), r * 0.057f, white, Paint.Align.LEFT)
-            wide(canvas, "LUMINESCENCE", X(-0.55f), Y(-0.555f), r * 0.057f, white, Paint.Align.LEFT)
-            // Barra de rayita a rayita
-            bar(canvas, X(-0.74f), X(0.74f), Y(-0.515f), r, acc.bars)
-            // Rayitas en las esquinas, a la altura del texto
-            dash(canvas, X(-0.74f), Y(-0.452f), r, acc.dashes)
-            dash(canvas, X(0.655f), Y(-0.452f), r, acc.dashes)
+            // ===== Arriba: nombre, línea, batería y pasos (medidas de la foto) =====
+            wide(canvas, "ELECTRO", X(-0.536f), Y(-0.597f), r * 0.066f, white, Paint.Align.LEFT)
+            wide(canvas, "LUMINESCENCE", X(-0.536f), Y(-0.527f), r * 0.066f, white, Paint.Align.LEFT)
+            bar(canvas, X(-0.72f), X(0.72f), Y(-0.491f), r, lineC)
+            dash(canvas, X(-0.72f), Y(-0.43f), r, dashC)
+            dash(canvas, X(0.638f), Y(-0.43f), r, dashC)
             val pct = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-            wide(canvas, "BATTERY ${if (pct >= 0) "$pct%" else "--"}", X(-0.31f), Y(-0.437f), r * 0.044f, white)
+            drawBattery(canvas, X(-0.582f), Y(-0.43f), r, pct, white)
+            wide(canvas, "BATTERY ${if (pct >= 0) "$pct%" else "--"}", X(-0.532f), Y(-0.411f), r * 0.052f, white, Paint.Align.LEFT)
             val steps = complications.textOf(STEPS, context.resources)?.filter { it.isDigit() }?.toIntOrNull()
-            wide(canvas, "SC ${steps ?: "--"}", X(0.31f), Y(-0.437f), r * 0.044f, white)
+            wide(canvas, "SC ${steps ?: "--"}", X(0.168f), Y(-0.411f), r * 0.052f, white, Paint.Align.LEFT)
 
-            // Textos de los costados, rectos (como la foto)
-            vertical(canvas, "Water Resist 50m", X(-0.855f), cy, -90f, r * 0.037f, white)
-            vertical(canvas, "Start / Stop On-Off", X(0.855f), cy, 90f, r * 0.037f, white)
+            // Textos de los costados, rectos y en gris
+            vertical(canvas, "Water Resist 50m", X(-0.83f), cy, -90f, r * 0.042f, gray)
+            vertical(canvas, "Start / Stop On-Off", X(0.83f), cy, 90f, r * 0.042f, gray)
 
-            // ===== Abajo: ritmo, mes, día y la marca =====
+            // ===== Abajo: ritmo, texto de la alarma, mes, día y la marca =====
             val hr = complications.textOf(HEART, context.resources)?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }
                 ?: heart.bpm.takeIf { it > 0 }?.toString() ?: "--"
-            dash(canvas, X(-0.74f), Y(0.452f), r, acc.dashes)
-            dash(canvas, X(0.655f), Y(0.452f), r, acc.dashes)
-            wide(canvas, "HR  $hr", X(-0.615f), Y(0.47f), r * 0.047f, white, Paint.Align.LEFT)
-            // Bajo los segundos: la próxima alarma del reloj (al tocarla se abren las alarmas)
-            wide(canvas, alarmText(), X(0.62f), Y(0.47f), r * 0.044f, white, Paint.Align.RIGHT)
-            bar(canvas, X(-0.74f), X(-0.235f), Y(0.525f), r, acc.bars)
-            bar(canvas, X(0.235f), X(0.74f), Y(0.525f), r, acc.bars)
-            // Cajita del día (bordes redondeados y esquinas de abajo en bisel)
-            val bt = Y(0.50f)
-            val bb = Y(0.655f)
-            val bl = X(-0.225f)
-            val br = X(0.225f)
-            val k = r * 0.03f
+            dash(canvas, X(-0.72f), Y(0.447f), r, dashC)
+            dash(canvas, X(0.638f), Y(0.447f), r, dashC)
+            wide(canvas, "HR  $hr", X(-0.598f), Y(0.465f), r * 0.052f, white, Paint.Align.LEFT)
+            // Bajo los segundos: ALARM CHRONOGRAPH (o la próxima alarma); al tocarlo se abren las alarmas
+            val under = if (Choices.value(context, UNDER) == 1) alarmText() else "ALARM CHRONOGRAPH"
+            wide(canvas, under, X(0.603f), Y(0.462f), r * 0.038f, lineC, Paint.Align.RIGHT, bold = false)
+            bar(canvas, X(-0.72f), X(-0.226f), Y(0.518f), r, lineC)
+            bar(canvas, X(0.226f), X(0.72f), Y(0.518f), r, lineC)
+            // Cajita del día: octágono (las cuatro esquinas en bisel) con borde del color de las líneas
+            val bt = Y(0.49f)
+            val bb = Y(0.646f)
+            val bl = X(-0.224f)
+            val br = X(0.224f)
+            val k = r * 0.04f
             path.reset()
             path.moveTo(bl + k, bt)
             path.lineTo(br - k, bt)
-            path.quadTo(br, bt, br, bt + k)
-            path.lineTo(br, bb - k * 1.6f)
-            path.lineTo(br - k * 1.6f, bb)
-            path.lineTo(bl + k * 1.6f, bb)
-            path.lineTo(bl, bb - k * 1.6f)
+            path.lineTo(br, bt + k)
+            path.lineTo(br, bb - k)
+            path.lineTo(br - k, bb)
+            path.lineTo(bl + k, bb)
+            path.lineTo(bl, bb - k)
             path.lineTo(bl, bt + k)
-            path.quadTo(bl, bt, bl + k, bt)
             path.close()
             fill.color = Color.rgb(8, 8, 9)
             canvas.drawPath(path, fill)
-            stroke.color = acc.bars
-            stroke.strokeWidth = r * 0.011f
+            stroke.color = lineC
+            stroke.strokeWidth = r * 0.012f
             canvas.drawPath(path, stroke)
-            wide(canvas, t.dayOfMonth.toString(), cx, Y(0.618f), r * 0.088f, white)
-            // Mes y día de la semana más grandes y en mayúsculas (se leen de un vistazo)
-            val mon = t.month.getDisplayName(TextStyle.SHORT, loc).replace(".", "").uppercase(loc).take(3)
-            val dow = t.dayOfWeek.getDisplayName(TextStyle.SHORT, loc).replace(".", "").uppercase(loc).take(3)
-            wide(canvas, mon, X(-0.475f), Y(0.638f), r * 0.088f, white)
-            wide(canvas, dow, X(0.475f), Y(0.638f), r * 0.088f, white)
-            wide(canvas, "CARLOS P. NAUTO", cx, Y(0.765f), r * 0.038f, white)
+            wide(canvas, t.dayOfMonth.toString(), cx, Y(0.601f), r * 0.085f, white)
+            // Mes y día de la semana grandes (como la foto: «Nov», «Mar»)
+            val mon = t.month.getDisplayName(TextStyle.SHORT, loc).replace(".", "").lowercase(loc).replaceFirstChar { it.titlecase(loc) }.take(3)
+            val dow = t.dayOfWeek.getDisplayName(TextStyle.SHORT, loc).replace(".", "").lowercase(loc).replaceFirstChar { it.titlecase(loc) }.take(3)
+            wide(canvas, mon, X(-0.456f), Y(0.62f), r * 0.088f, white)
+            wide(canvas, dow, X(0.46f), Y(0.62f), r * 0.088f, white)
+            wide(canvas, "CARLOS P. NAUTO", cx, Y(0.747f), r * 0.047f, white)
         }
 
         // ===== Pantalla de cristal líquido =====
         val rad = r * 0.035f
         if (!simple) {
-            stroke.color = Color.rgb(190, 192, 188)
-            stroke.strokeWidth = r * 0.016f
+            // Marco plateado de la pantalla
+            stroke.color = Color.rgb(176, 180, 182)
+            stroke.strokeWidth = r * 0.014f
             canvas.drawRoundRect(lcd, rad, rad, stroke)
         }
         fill.shader = LinearGradient(lcd.left, lcd.top, lcd.left, lcd.bottom, sc.top, sc.bottom, Shader.TileMode.CLAMP)
@@ -481,7 +512,7 @@ class ElectroRenderer(
             val hr = complications.textOf(HEART, context.resources)?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }
                 ?: heart.bpm.takeIf { it > 0 }?.toString() ?: "--"
             digits(canvas, hr, X(-0.46f), Y(0.242f), r * 0.04f, r * 0.072f, ink, ghost)
-            Lcd.text14(canvas, "LPM", X(-0.46f) + digitsWidth(hr, r * 0.04f) + r * 0.03f, Y(0.242f), r * 0.034f, r * 0.072f, r * 0.008f, ink, ghost)
+            Lcd.text14(canvas, "BPM", X(-0.46f) + digitsWidth(hr, r * 0.04f) + r * 0.03f, Y(0.242f), r * 0.034f, r * 0.072f, r * 0.008f, ink, ghost)
         }
 
         // Hora grande con segundos
@@ -582,12 +613,34 @@ class ElectroRenderer(
 
     private fun bar(canvas: Canvas, x0: Float, x1: Float, y: Float, r: Float, color: Int) {
         fill.color = color
-        canvas.drawRect(x0, y - r * 0.006f, x1, y + r * 0.006f, fill)
+        canvas.drawRect(x0, y - r * 0.0045f, x1, y + r * 0.0045f, fill)
     }
 
     private fun dash(canvas: Canvas, x: Float, y: Float, r: Float, color: Int) {
         fill.color = color
-        canvas.drawRect(x, y - r * 0.008f, x + r * 0.085f, y + r * 0.008f, fill)
+        canvas.drawRect(x, y - r * 0.007f, x + r * 0.082f, y + r * 0.007f, fill)
+    }
+
+    /** Mezcla dos colores (k = cuánto del segundo) */
+    private fun mix(c1: Int, c2: Int, k: Float) = Color.rgb(
+        (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k).toInt(),
+        (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k).toInt(),
+        (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k).toInt(),
+    )
+
+    /** Pila chica junto a BATTERY, con su carga */
+    private fun drawBattery(canvas: Canvas, x: Float, y: Float, r: Float, pct: Int, color: Int) {
+        val w = r * 0.052f
+        val h = r * 0.026f
+        stroke.color = a(color, 200)
+        stroke.strokeWidth = r * 0.005f
+        canvas.drawRoundRect(x - w / 2, y - h / 2, x + w / 2, y + h / 2, r * 0.005f, r * 0.005f, stroke)
+        fill.color = a(color, 200)
+        canvas.drawRect(x + w / 2, y - h * 0.22f, x + w / 2 + r * 0.006f, y + h * 0.22f, fill)
+        val p = (if (pct < 0) 0 else pct).coerceIn(0, 100) / 100f
+        fill.color = if (pct in 0..20) Color.rgb(236, 72, 60) else Color.rgb(150, 156, 160)
+        val inset = r * 0.006f
+        canvas.drawRect(x - w / 2 + inset, y - h / 2 + inset, x - w / 2 + inset + (w - inset * 2) * p, y + h / 2 - inset, fill)
     }
 
     private fun drawShoe(canvas: Canvas, x: Float, y: Float, s: Float, color: Int) {

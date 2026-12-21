@@ -55,7 +55,7 @@ export const WATCH_FACES: WatchFace[] = [
     name: 'Electro',
     file: 'Esfera-Electro.apk',
     description:
-      'Digital de pantalla de cristal líquido, como los relojes clásicos: batería y pasos arriba; en la pantalla los pasos con su meta (o el próximo evento), el clima, la fecha, AM/PM y el ritmo, y la hora grande con segundos. Abajo el ritmo, el mes, el día y la semana. Toca la pantalla y se ilumina. 10 colores de pantalla (incluido el clásico de calculadora) y 5 de aro y líneas.',
+      'Digital de pantalla de cristal líquido, como los relojes clásicos: batería y pasos arriba; en la pantalla los pasos con su meta (o el próximo evento), el clima, la fecha, AM/PM y el ritmo, y la hora grande con segundos. Abajo el ritmo, el mes, el día y la semana. Toca la pantalla y se ilumina. 10 colores de pantalla (incluido el clásico de calculadora) y colores independientes para el aro del borde (8), las líneas (8) y las rayitas (7).',
     features: ['Digital', 'LCD', '10 pantallas', 'Calculadora clásica', 'Luz', 'Pasos y meta', 'Eventos', 'Clima', 'Ritmo cardíaco', 'Modo reproductor', 'PulsoMusic', 'PulsoMedia'],
     added: '2026-11-24',
   },
@@ -423,7 +423,8 @@ export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
     long: 'Un reloj digital clásico de pantalla de cristal líquido. Arriba ELECTRO LUMINESCENCE con su línea de color, la batería y los pasos (SC). En la pantalla: los pasos con tu meta (o el próximo evento del calendario), el clima en grados, la fecha (día sobre mes), AM/PM, el corazón con el ritmo en LPM y la hora grande con segundos, con los segmentos apagados apenas visibles como en las pantallas de verdad (en bajo consumo se ve todo y los segundos quedan en 00). Abajo HR con el ritmo, la próxima alarma del reloj (toca para abrir las alarmas), el mes, el día en su cajita y el día de la semana en letras grandes, y la marca. A los costados, Water Resist 50m y Start / Stop On-Off siguiendo la curva. Toca la pantalla y se ilumina 3 segundos.',
     customize: [
       '10 pantallas: calculadora clásica, electroluminiscente, verde menta, ámbar, celeste, gris, naranja y negativas azul, roja y verde',
-      'Aro y líneas: naranja y celeste, azul y amarillo, rojo y blanco, verde y amarillo, violeta y cian',
+      'Aro del borde, líneas y rayitas: cada uno con su color, por separado (azul, celeste, ámbar, amarillo, rojo, verde, violeta, blanco o plata)',
+      'Bajo los segundos: ALARM CHRONOGRAPH o la próxima alarma (al tocarlo se abren las alarmas)',
       'Línea de arriba de la pantalla: pasos con la meta o el próximo evento',
       'Meta de pasos: 6.000 a 15.000',
       'Modo reproductor (opcional): al sonar PulsoMusic la pantalla muestra la canción con sus botones',
