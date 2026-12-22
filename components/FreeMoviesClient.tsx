@@ -5,6 +5,7 @@ import HelpTip from '@/components/HelpTip'
 import { useCallback, useEffect, useState } from 'react'
 import { Search, Loader2, AlertCircle, Film, CheckCircle2, Download, Trash2, X } from 'lucide-react'
 import type { FreeMovie, FreeMovieRow } from '@/lib/pluto'
+import { plutoRows } from '@/lib/pluto-rows'
 import { ARCHIVE_GENRES } from '@/lib/archive'
 import { readSession, writeSession } from '@/lib/session-cache'
 import { formatSize } from '@/lib/offline-files'
@@ -92,9 +93,9 @@ export default function FreeMoviesClient() {
     let cancelled = false
     setLoading(true)
     setError(false)
-    fetch('/api/free-movies?source=pluto')
+    fetch('/api/free-movies?source=pluto&rows=60&per=40')
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d: { rows: FreeMovieRow[] }) => !cancelled && setRows(d.rows))
+      .then((d: { rows: FreeMovieRow[]; p?: string }) => !cancelled && setRows(plutoRows(d)))
       .catch(() => !cancelled && (setError(true), setRows([])))
       .finally(() => !cancelled && setLoading(false))
     return () => {

@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Clapperboard } from 'lucide-react'
-import type { FreeMovie, FreeMovieRow } from '@/lib/pluto'
+import type { FreeMovie } from '@/lib/pluto'
+import { plutoRows } from '@/lib/pluto-rows'
 import MoviePlayer from '@/components/MoviePlayer'
 import { MovieTile } from '@/components/FreeMoviesClient'
 
@@ -33,14 +34,14 @@ export default function FreeMoviesHome() {
       get('source=commons&kind=es'),
       get('source=archive&kind=es&sort=popular&page=1'),
       get('source=archive&kind=classic&sort=popular&page=1'),
-      get('source=pluto'),
+      get('source=pluto&rows=2&per=16'),
     ]).then(([commons, es, classic, pluto]) => {
       if (cancelled) return
       const list: Row[] = [
         { key: 'commons', title: 'Cine en español restaurado', href: '/peliculas?tab=es', movies: commons?.movies ?? [] },
         { key: 'es', title: 'En español', href: '/peliculas?tab=es', movies: es?.movies ?? [] },
         { key: 'classic', title: 'Clásicos del cine', href: '/peliculas?tab=classic', movies: classic?.movies ?? [] },
-        ...((pluto?.rows ?? []) as FreeMovieRow[]).slice(0, 2).map((r, i) => ({
+        ...plutoRows(pluto).slice(0, 2).map((r, i) => ({
           key: `pluto-${i}`,
           title: `Pluto TV · ${r.name}`,
           href: '/peliculas?tab=pluto',

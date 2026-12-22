@@ -19,6 +19,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: (err as Error).message, channels: [], list: 'pluto' }, { status: 502 })
     }
   }
+  // Sin lista: se lleva a la del país (esa se guarda 6 h en la caché compartida). Antes la respuesta
+  // era privada y cada servidor «frío» armaba la lista de cero: la TV tardaba 12-17 s en cargar
+  if (!listParam) {
+    const cc = getRequestRegion(request).toLowerCase()
+    if (/^[a-z]{2}$/.test(cc))
+      return NextResponse.redirect(new URL(`/api/tv?list=${cc}`, request.url), { status: 307, headers: { 'Cache-Control': 'private, max-age=600' } })
+  }
   const list = /^[a-z]{2}(-[a-z0-9]{1,3})?$/.test(listParam) || listParam === 'spa' || listParam === 'news'
     ? listParam
     : getRequestRegion(request).toLowerCase()

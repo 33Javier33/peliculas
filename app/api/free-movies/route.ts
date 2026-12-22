@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getPlutoMovies } from '@/lib/pluto'
 import { searchArchiveMovies, getArchiveVideo, getArchiveSubtitle, ARCHIVE_GENRES } from '@/lib/archive'
 import { searchCommonsMovies } from '@/lib/commons'
+import { PLUTO_KEY } from '@/lib/pluto-rows'
 
 // Películas completas, gratis y legales:
 //   ?source=pluto                                            → filas por categoría (Pluto TV a la carta)
@@ -54,8 +55,21 @@ export async function GET(request: NextRequest) {
 
     // Pluto depende de la IP (país) de quien mira: no va a la caché compartida
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || request.headers.get('x-real-ip')
-    const rows = await getPlutoMovies(ip || null)
-    return NextResponse.json({ rows }, { headers: { 'Cache-Control': 'private, max-age=1800' } })
+    const all = await getPlutoMovies(ip || null)
+    // Antes iba el catálogo entero (en EE. UU. ~160 filas y miles de películas, ~90 MB): cada
+    // película repetía la misma llave de reproducción de ~2,5 KB. El inicio lo bajaba entero para
+    // mostrar 2 filas. Ahora: solo las filas y películas pedidas, y la llave va una vez (p)
+    const maxRows = Math.max(1, Math.min(200, Number(p.get('rows')) || 60))
+    const per = Math.max(1, Math.min(200, Number(p.get('per')) || 40))
+    const rows = all.slice(0, maxRows).map((r) => ({ ...r, movies: r.movies.slice(0, per) }))
+    const key = rows[0]?.movies[0]?.url.match(/%3F(.{200,}?)&s=/)?.[1]
+    const out = key
+      ? rows.map((r) => ({
+          ...r,
+          movies: r.movies.map((m) => ({ ...m, url: m.url.split(key).join(PLUTO_KEY), fallbackUrl: m.fallbackUrl?.split(key).join(PLUTO_KEY) })),
+        }))
+      : rows
+    return NextResponse.json({ rows: out, p: key ?? '' }, { headers: { 'Cache-Control': 'private, max-age=1800' } })
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 502 })
   }

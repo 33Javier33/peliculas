@@ -27,7 +27,8 @@ export default function ExploreClient() {
     dz<typeof chart>('chart/0?limit=50').then(setChart)
     dz<{ data?: DzAlbum[] }>('editorial/0/releases?limit=30').then((d) => setReleases(d?.data ?? []))
     dz<{ data?: DzGenre[] }>('genre', 7 * 86400_000).then((d) => setGenres((d?.data ?? []).filter((g) => g.id !== 0)))
-    dz<{ data?: DzRadio[] }>('radio/top?limit=20').then((d) => setRadios(d?.data ?? []))
+    // (Deezer dejó de responder «radio/top»: la sección quedaba vacía)
+    dz<{ data?: DzRadio[] }>('radio/lists?limit=20').then((d) => setRadios(d?.data ?? []))
     const c = myCountry()
     if (c)
       countryTop(c.name).then(async (pl) => {

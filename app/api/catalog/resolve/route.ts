@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
   const id = await resolveTrack(artist, title, Number(p.get('d')) || 0).catch(() => null)
   return NextResponse.json(
     { id },
-    { status: id ? 200 : 404, headers: id ? { 'Cache-Control': 'public, s-maxage=604800, stale-while-revalidate=604800' } : {} }
+    // (sin resultado: se recuerda 1 h; antes cada vez se volvía a buscar y tardaba hasta 9 s)
+    { status: id ? 200 : 404, headers: { 'Cache-Control': id ? 'public, s-maxage=604800, stale-while-revalidate=604800' : 'public, s-maxage=3600' } }
   )
 }

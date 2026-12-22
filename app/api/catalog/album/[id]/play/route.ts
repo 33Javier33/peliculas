@@ -11,7 +11,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   try {
     const quick = new URL(req.url).searchParams.get('quick') === '1'
     const tracks = quick ? await getQuickAlbum(params.id) : await getPlayableAlbum(params.id)
-    return NextResponse.json({ tracks })
+    // Los videos de un álbum no cambian: se guardan en la caché (antes cada visita volvía a armarlo, ~2 s)
+    return NextResponse.json({ tracks }, { headers: tracks.length ? { 'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800' } : {} })
   } catch {
     return NextResponse.json({ tracks: [] }, { status: 502 })
   }
