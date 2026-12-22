@@ -183,7 +183,7 @@ async function checkStream(c: Candidate): Promise<Health> {
         ...(c.referrer ? { Referer: c.referrer } : {}),
       },
       cache: 'no-store',
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(3000),
     })
     if (res.ok) h = (await res.text()).slice(0, 2048).includes('#EXTM3U') ? 'ok' : 'dead'
     // Bloqueado por país o por origen: desde Chile puede funcionar, se deja (al final de la preferencia)
@@ -214,7 +214,8 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
  * responde desde el servidor, igual se muestra con la primera. Solo se comprueban los
  * canales con más de una dirección, y con tiempo límite.
  */
-async function pickWorking(groups: Candidate[][], budgetMs = 10000): Promise<TvChannel[]> {
+// (4 s: antes 10 s y, con el servidor frío, la TV tardaba 16 s en mostrar los canales)
+async function pickWorking(groups: Candidate[][], budgetMs = 4000): Promise<TvChannel[]> {
   const deadline = Date.now() + budgetMs
   return mapLimit(groups, 24, async (group) => {
     if (group.length === 1) return toChannel(group[0])

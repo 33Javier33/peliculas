@@ -24,6 +24,28 @@ interface TvState {
 // (y en la misma posición), sin volver a cargar.
 const STATE_KEY = 'tv-state'
 const listKey = (list: string) => `tv-list:${list}`
+// Lista de canales guardada en el teléfono (entre aperturas de la app)
+const KEPT = 'cpn-tv-kept-'
+function readKept(list: string): TvChannel[] | null {
+  try {
+    const raw = localStorage.getItem(KEPT + list)
+    const v = raw ? (JSON.parse(raw) as TvChannel[]) : null
+    return v && v.length ? v : null
+  } catch {
+    return null
+  }
+}
+function keep(list: string, channels: TvChannel[]) {
+  try {
+    // (solo la última lista: no se acumulan países)
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(KEPT) && k !== KEPT + list) localStorage.removeItem(k)
+    }
+    localStorage.setItem(KEPT + list, JSON.stringify(channels))
+  } catch {}
+}
+
 const savedState = () => (typeof window === 'undefined' ? null : readSession<TvState>(STATE_KEY))
 
 export default function TvClient() {
@@ -71,7 +93,13 @@ export default function TvClient() {
       setIsLoading(false)
       return
     }
-    setIsLoading(true)
+    // La última lista guardada en este teléfono se muestra al instante y se actualiza por detrás
+    // (antes, al abrir la app de nuevo, se esperaba la lista entera: hasta 16 s)
+    const kept = readKept(list || 'auto')
+    if (kept) {
+      setChannels(kept)
+      setIsLoading(false)
+    } else setIsLoading(true)
     fetch(`/api/tv${list ? `?list=${list}` : ''}`)
       .then(async (r) => ({ ok: r.ok, data: (await r.json()) as { channels: TvChannel[]; list?: string } }))
       .then(({ ok, data }) => {
@@ -80,9 +108,12 @@ export default function TvClient() {
         if (kind === 'national' && !country && data.list && /^[a-z]{2}$/.test(data.list)) setCountry(data.list.toUpperCase())
         if (!ok) throw new Error('lista no disponible')
         setChannels(data.channels)
-        if (data.list && data.list !== 'pluto' && data.channels.length > 0) writeSession(listKey(data.list), data.channels)
+        if (data.list && data.list !== 'pluto' && data.channels.length > 0) {
+          writeSession(listKey(data.list), data.channels)
+          keep(list || 'auto', data.channels)
+        }
       })
-      .catch(() => !cancelled && (setError(true), setChannels([])))
+      .catch(() => !cancelled && !kept && (setError(true), setChannels([])))
       .finally(() => !cancelled && setIsLoading(false))
     return () => {
       cancelled = true
