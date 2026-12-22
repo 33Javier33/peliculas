@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic'
 const cache = new Map<string, { at: number; candidates: VideoCandidate[] }>()
 const TTL_MS = 60 * 60 * 1000
 const DEAD_MS = 10 * 60 * 1000
+const EMPTY_CACHE = { 'Cache-Control': 'public, s-maxage=600' }
 let misses = 0
 let missAt = 0
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   // Los servicios alternativos (Piped/Invidious) llevan tiempo caídos: cada consulta tardaba ~5 s
   // en responder «nada» y el video quedaba cargando ese rato antes de avisar. Tras 3 búsquedas
   // seguidas sin nada, se contesta al instante por 10 min (y luego se vuelve a probar)
-  if (misses >= 3 && Date.now() - missAt < DEAD_MS) return NextResponse.json({ candidates: [] })
+  if (misses >= 3 && Date.now() - missAt < DEAD_MS) return NextResponse.json({ candidates: [] }, { headers: EMPTY_CACHE })
   const candidates = await findVideoCandidates(id).catch(() => [])
   if (candidates.length > 0) {
     misses = 0
@@ -30,5 +31,6 @@ export async function GET(req: NextRequest) {
     misses++
     missAt = Date.now()
   }
-  return NextResponse.json({ candidates })
+  // (sin fuente: la caché compartida lo recuerda 10 min para ese video)
+  return NextResponse.json({ candidates }, { headers: candidates.length ? {} : EMPTY_CACHE })
 }

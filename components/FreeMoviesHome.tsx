@@ -30,25 +30,27 @@ export default function FreeMoviesHome() {
 
   useEffect(() => {
     let cancelled = false
+    // Las filas de Internet Archive y Commons se muestran apenas llegan; Pluto TV (lo más lento,
+    // ~7 s con el servidor frío) se agrega después. Antes todo esperaba a Pluto
+    let base: Row[] = []
+    let extra: Row[] = []
+    const show = () => !cancelled && setRows([...base, ...extra].map((r) => ({ ...r, movies: r.movies.slice(0, 16) })).filter((r) => r.movies.length > 0))
     Promise.all([
       get('source=commons&kind=es'),
       get('source=archive&kind=es&sort=popular&page=1'),
       get('source=archive&kind=classic&sort=popular&page=1'),
-      get('source=pluto&rows=2&per=16'),
-    ]).then(([commons, es, classic, pluto]) => {
-      if (cancelled) return
-      const list: Row[] = [
+    ]).then(([commons, es, classic]) => {
+      base = [
         { key: 'commons', title: 'Cine en español restaurado', href: '/peliculas?tab=es', movies: commons?.movies ?? [] },
         { key: 'es', title: 'En español', href: '/peliculas?tab=es', movies: es?.movies ?? [] },
         { key: 'classic', title: 'Clásicos del cine', href: '/peliculas?tab=classic', movies: classic?.movies ?? [] },
-        ...plutoRows(pluto).slice(0, 2).map((r, i) => ({
-          key: `pluto-${i}`,
-          title: `Pluto TV · ${r.name}`,
-          href: '/peliculas?tab=pluto',
-          movies: r.movies,
-        })),
       ]
-      setRows(list.map((r) => ({ ...r, movies: r.movies.slice(0, 16) })).filter((r) => r.movies.length > 0))
+      show()
+    })
+    get('source=pluto&rows=2&per=16').then((pluto) => {
+      extra = plutoRows(pluto).slice(0, 2).map((r, i) => ({ key: `pluto-${i}`, title: `Pluto TV · ${r.name}`, href: '/peliculas?tab=pluto', movies: r.movies }))
+      // (si Pluto llega primero, espera a las otras para no mostrar la lista a medias)
+      if (base.length) show()
     })
     return () => {
       cancelled = true

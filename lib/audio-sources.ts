@@ -30,6 +30,7 @@ const DEFAULT_INVIDIOUS = [
 ]
 
 const TIMEOUT_MS = 5000
+const VIDEO_TIMEOUT_MS = 2500
 const MAX_PER_KIND = 5
 
 function fromEnv(name: string): string[] {
@@ -215,7 +216,8 @@ interface PipedVideoStreams {
 }
 
 async function videoFromPiped(base: string, id: string): Promise<VideoCandidate[]> {
-  const data = await fetchJson<PipedVideoStreams>(`${base}/streams/${encodeURIComponent(id)}`)
+  // (2,5 s: una instancia viva contesta en menos; las caídas hacían esperar 5 s al video)
+  const data = await fetchJson<PipedVideoStreams>(`${base}/streams/${encodeURIComponent(id)}`, VIDEO_TIMEOUT_MS)
   return (data.videoStreams ?? [])
     // Solo streams con audio incluido y en MP4 (se reproducen en cualquier navegador)
     .filter((s) => s.url && s.videoOnly === false && (s.mimeType || '').includes('mp4'))
@@ -227,7 +229,7 @@ interface InvidiousFormats {
 }
 
 async function videoFromInvidious(base: string, id: string): Promise<VideoCandidate[]> {
-  const data = await fetchJson<InvidiousFormats>(`${base}/api/v1/videos/${encodeURIComponent(id)}?fields=formatStreams`)
+  const data = await fetchJson<InvidiousFormats>(`${base}/api/v1/videos/${encodeURIComponent(id)}?fields=formatStreams`, VIDEO_TIMEOUT_MS)
   return (data.formatStreams ?? [])
     .filter((f) => (f.type || '').startsWith('video/mp4'))
     .map((f) => ({
