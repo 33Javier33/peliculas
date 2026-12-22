@@ -14,8 +14,12 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -133,16 +137,17 @@ object NativePlayer {
             // El audio viene del propio teléfono, que puede tardar en conseguir el resto de la canción
             // en YouTube (señal débil): se le espera 30 s. Con la espera normal (8 s) el reproductor
             // daba error a mitad de canción y quedaba mudo con la barra detenida
+            // Una conexión que se corta antes de entregar todo es un error que se retoma desde el mismo
+            // byte (hasta 6 veces), no el final de la canción
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
-                    DefaultDataSource.Factory(
-                        c,
+                    DefaultDataSource.Factory(c, WholeOrError.Factory(
                         DefaultHttpDataSource.Factory()
                             .setConnectTimeoutMs(15_000)
                             .setReadTimeoutMs(30_000)
                             .setAllowCrossProtocolRedirects(true)
-                    )
-                )
+                    ))
+                ).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
             )
             .build()
         p.addListener(listener)
@@ -175,8 +180,9 @@ object NativePlayer {
         exo = null
     }
 
-    /** Canción a la que ya se le retomó la conexión una vez (itemGen) */
+    /** Reintentos ya hechos a la canción actual (itemGen) tras un error a mitad */
     private var retriedGen = -1
+    private var retries = 0
 
     private fun item(src: String, id: String): MediaItem = MediaItem.Builder().setUri(fixPort(src)).setMediaId(id).build()
     private fun uriAt(p: ExoPlayer, i: Int): String = runCatching { p.getMediaItemAt(i).localConfiguration?.uri?.toString() }.getOrNull().orEmpty()
@@ -590,14 +596,20 @@ object NativePlayer {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Error: ${error.errorCodeName} ${error.message}")
-            // Se cortó la conexión con el audio de una canción: el teléfono la retoma solo desde el
-            // mismo segundo (una vez por canción), sin esperar a la página. Antes quedaba muda con
-            // la barra detenida y había que tocar play dos veces
+            // Se cortó la conexión con el audio de una canción: el teléfono la recarga solo desde el
+            // mismo segundo, sin esperar a la página (lee el archivo desde el principio: sirve también
+            // si YouTube cambió de versión el audio a mitad). Antes quedaba muda con la barra detenida
+            // y había que tocar play dos veces
             val p = exo
-            if (p != null && retriedGen != itemGen && p.mediaItemCount > 0) {
+            if (retriedGen != itemGen) {
+                retriedGen = itemGen
+                retries = 0
+            }
+            // (hasta 2 veces por canción; después decide la página: reintentos, otra fuente)
+            if (p != null && retries < 2 && p.mediaItemCount > 0) {
                 val u = uriAt(p, p.currentMediaItemIndex)
                 if (u.contains("/yt/")) {
-                    retriedGen = itemGen
+                    retries++
                     val at = p.currentPosition
                     val mid = p.currentMediaItem?.mediaId.orEmpty()
                     main.postDelayed({
@@ -608,7 +620,7 @@ object NativePlayer {
                         // (la siguiente vuelve a quedar lista a continuación: paso sin silencio)
                         ensureNext()
                         snap()
-                    }, 400)
+                    }, if (retries == 1) 400L else 1500L)
                     snap()
                     return
                 }
@@ -1070,5 +1082,46 @@ object NativePlayer {
         // Sin título (la página aún no mandó los datos): no se pisa lo que muestra la notificación
         if (t.optString("title").isEmpty()) return
         runCatching { ContextCompat.startForegroundService(c, i) }.onFailure { runCatching { c.startService(i) } }
+    }
+}
+
+/**
+ * Lo que entrega el teléfono (servidor de audio) con tamaño conocido: si la conexión se corta antes
+ * de tiempo, es un error (el reproductor la retoma desde el mismo byte). El lector de Android lo
+ * tomaba como el final del archivo: la canción «terminaba» donde se cortó (a los ~30 s, al acabarse
+ * el comienzo guardado) y pasaba sola a la siguiente
+ */
+private class WholeOrError(private val inner: DataSource) : DataSource {
+    private var left = C.LENGTH_UNSET.toLong()
+
+    class Factory(private val base: DataSource.Factory) : DataSource.Factory {
+        override fun createDataSource(): DataSource = WholeOrError(base.createDataSource())
+    }
+
+    override fun addTransferListener(transferListener: TransferListener) = inner.addTransferListener(transferListener)
+
+    override fun open(dataSpec: DataSpec): Long {
+        left = C.LENGTH_UNSET.toLong()
+        val n = inner.open(dataSpec)
+        left = n
+        return n
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val n = inner.read(buffer, offset, length)
+        if (left == C.LENGTH_UNSET.toLong()) return n
+        if (n == C.RESULT_END_OF_INPUT) {
+            if (left > 0) throw java.io.IOException("conexión cortada antes de tiempo (faltaban $left bytes)")
+        } else if (n > 0) left -= n
+        return n
+    }
+
+    override fun getUri(): android.net.Uri? = inner.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+
+    override fun close() {
+        left = C.LENGTH_UNSET.toLong()
+        inner.close()
     }
 }

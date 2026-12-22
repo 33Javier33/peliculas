@@ -29,6 +29,67 @@ object AudioServer {
     data class Resolved(val url: String, val mime: String, val userAgent: String, val at: Long)
     private val cache = ConcurrentHashMap<String, Resolved>()
 
+    // ===== Canción que se cortaba a los ~30 s (al terminarse el comienzo guardado) =====
+    // Tamaño del archivo que el reproductor está recibiendo de cada canción. Lo que se le entrega a
+    // mitad tiene que ser del MISMO archivo (si no, son bytes que no le calzan y la canción salta)
+    private val servedTotal = ConcurrentHashMap<String, Long>()
+    // Pistas que YouTube bloqueó a mitad (403 aun con dirección nueva), por canción: se evitan 1 h
+    private val blockedStreams = ConcurrentHashMap<String, Pair<Long, MutableSet<String>>>()
+    private const val BLOCK_TTL = 60L * 60 * 1000
+
+    /** Tamaño del archivo según su dirección de YouTube (clen), si lo trae */
+    fun clenOf(url: String): Long? = Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+    private fun itagOf(url: String): String = Regex("[?&]itag=(\\d+)").find(url)?.groupValues?.get(1) ?: ""
+    private fun streamKey(url: String): String = "${itagOf(url)}:${clenOf(url) ?: 0}"
+    private fun isBlocked(id: String, url: String): Boolean =
+        blockedStreams[id]?.let { (at, set) -> System.currentTimeMillis() - at < BLOCK_TTL && streamKey(url) in set } == true
+
+    /** YouTube niega esta pista también con dirección nueva: se evita 1 h para esta canción */
+    fun blockStream(id: String, url: String) {
+        val now = System.currentTimeMillis()
+        val cur = blockedStreams[id]?.takeIf { now - it.first < BLOCK_TTL }?.second ?: ConcurrentHashMap.newKeySet()
+        cur.add(streamKey(url))
+        if (blockedStreams.size > 300) blockedStreams.clear()
+        blockedStreams[id] = now to cur
+        cache.remove(id)
+        Log.w(TAG, "Pista bloqueada por YouTube en $id (${streamKey(url)}): se usa otra")
+    }
+
+    /** ¿Ya no queda ninguna pista sin bloquear con ese mismo archivo? (según lo último sacado de YouTube) */
+    fun blockedAll(id: String, total: Long): Boolean {
+        val info = infoCache[id]?.first ?: return true
+        return info.audioStreams.none { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && clenOf(it.content) == total && !isBlocked(id, it.content) }
+    }
+
+    // Canciones a las que YouTube les niega pedir desde la mitad (se piden desde el byte 0)
+    private val zeroIds = ConcurrentHashMap<String, Long>()
+    fun zeroOnly(id: String): Boolean = zeroIds[id]?.let { System.currentTimeMillis() - it < BLOCK_TTL } == true
+    fun markZeroOnly(id: String) {
+        if (zeroIds.size > 300) zeroIds.clear()
+        zeroIds[id] = System.currentTimeMillis()
+    }
+
+    // Archivo que YouTube ya no entrega (cambió de versión o quedó bloqueado): lo que el reproductor
+    // tenga de él no puede seguir; se le contesta con error al tiro para que recargue la canción
+    // desde su segundo (así lee el archivo nuevo desde el principio)
+    private val changedFiles = ConcurrentHashMap<String, Pair<Long, Long>>()
+    fun isChanged(id: String, total: Long): Boolean =
+        changedFiles[id]?.let { it.first == total && System.currentTimeMillis() - it.second < 10 * 60 * 1000 } == true
+    fun fileChanged(id: String, total: Long) {
+        if (changedFiles.size > 300) changedFiles.clear()
+        changedFiles[id] = total to System.currentTimeMillis()
+        dropHead(id)
+        cache.remove(id)
+        Log.w(TAG, "El audio de $id ya no es el mismo archivo: se recarga desde el segundo en que iba")
+    }
+
+    /** Lo que el reproductor está recibiendo de esta canción (tamaño de su archivo) */
+    private fun noteServed(id: String, total: Long) {
+        if (total <= 0) return
+        if (servedTotal.size > 500) servedTotal.clear()
+        servedTotal[id] = total
+    }
+
     private var server: NanoHTTPD? = null
 
     fun start() {
@@ -386,20 +447,24 @@ object AudioServer {
         }
     }
 
-    fun resolve(id: String, fresh: Boolean = false, background: Boolean = false): Resolved {
+    /** ¿Sirve esta dirección guardada? (no bloqueada y, si se pide un archivo, de ese tamaño) */
+    private fun fits(id: String, r: Resolved, wantTotal: Long?): Boolean =
+        !isBlocked(id, r.url) && (wantTotal == null || clenOf(r.url).let { it == null || it == wantTotal })
+
+    fun resolve(id: String, fresh: Boolean = false, background: Boolean = false, wantTotal: Long? = null): Resolved {
         val fresh0 = cache[id]
-        if (!fresh && fresh0 != null && System.currentTimeMillis() - fresh0.at < 3 * 60 * 60 * 1000) return fresh0
+        if (!fresh && fresh0 != null && System.currentTimeMillis() - fresh0.at < 3 * 60 * 60 * 1000 && fits(id, fresh0, wantTotal)) return fresh0
         if (!background) resolvingTid[id]?.let { tid -> runCatching { android.os.Process.setThreadPriority(tid, android.os.Process.THREAD_PRIORITY_DEFAULT) } }
         val lock = locks.getOrPut(id) { Any() }
         synchronized(lock) {
             val hit = cache[id]
             // Otro pedido ya lo resolvió mientras se esperaba (también si se pidió "fresco")
-            if (hit != null && (!fresh || System.currentTimeMillis() - hit.at < 20_000) && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000) return hit
-            return resolveNow(id, background, fresh).also { if (locks.size > 300) locks.clear() }
+            if (hit != null && (!fresh || System.currentTimeMillis() - hit.at < 20_000) && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000 && fits(id, hit, wantTotal)) return hit
+            return resolveNow(id, background, fresh, wantTotal).also { if (locks.size > 300) locks.clear() }
         }
     }
 
-    private fun resolveNow(id: String, background: Boolean, fresh: Boolean = false): Resolved {
+    private fun resolveNow(id: String, background: Boolean, fresh: Boolean = false, wantTotal: Long? = null): Resolved {
         // Sacar el audio de YouTube usa harto procesador (descifra su código). La canción que se va
         // a escuchar va con prioridad normal (que empiece rápido); lo que se prepara o descarga en
         // segundo plano, con prioridad baja (para no trabar la pantalla ni la canción que suena)
@@ -413,7 +478,9 @@ object AudioServer {
             resolvingTid.remove(id)
             android.os.Process.setThreadPriority(prevPriority)
         }
-        val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val all = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        // Sin las pistas que YouTube bloqueó a mitad (si no queda ninguna, se usan todas)
+        val streams = all.filter { !isBlocked(id, it.content) }.ifEmpty { all }
         // La mejor calidad: YouTube no siempre informa el bitrate (y entonces se elegía la pista de
         // 48 kbps). Se usa el bitrate conocido de cada tipo (itag) y Opus vale un poco más que AAC
         // a igual bitrate (suena mejor). Orden típico: Opus 160k > AAC 128k > Opus 70k > AAC 48k
@@ -427,7 +494,11 @@ object AudioServer {
             .thenBy { if (it.content.contains("drc=1") || it.content.contains("xtags=drc")) 1 else 0 }
             .thenBy { if (it.audioTrackType == null || it.audioTrackType == org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL) 0 else 1 }
             .thenBy { it.itag }
-        val best: AudioStream = streams.filter { it.format == MediaFormat.M4A }.sortedWith(pick).firstOrNull()
+        // Para seguir una canción que ya suena: el MISMO archivo (mismo tamaño) que el comienzo,
+        // aunque venga en otra pista o por otro cliente de YouTube
+        val same = wantTotal?.let { w -> streams.filter { clenOf(it.content) == w }.sortedWith(pick).firstOrNull() }
+        val best: AudioStream = same
+            ?: streams.filter { it.format == MediaFormat.M4A }.sortedWith(pick).firstOrNull()
             ?: streams.sortedWith(pick).firstOrNull()
             ?: throw IllegalStateException("sin audio")
         Log.i(TAG, "Audio $id: itag ${best.itag} ${best.format?.name} ${kbps(best)} kbps")
@@ -926,44 +997,139 @@ object AudioServer {
             }
         }
 
-        /** Abre la conexión desde [pos] (reintenta unos 25 s: otra dirección si la anterior venció) */
+        /** Tipo del audio (de la última dirección usada) */
+        var mime: String = "audio/mp4"
+            private set
+
+        /** Abre ya la primera conexión (para contestarle al reproductor con error si no se puede) */
+        fun prime() {
+            if (inner == null) open()
+        }
+
+        private fun connect(url: String, ua: String, from: Long, end: Long): HttpURLConnection =
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", ua)
+                setRequestProperty("Range", "bytes=$from-$end")
+                connectTimeout = 8000
+                // Conexión colgada (no se corta pero no llega nada, típico de la señal móvil):
+                // a los 6 s sin recibir nada se reconecta. Solo cuenta mientras se espera
+                // audio; con el reproductor lleno no se lee y no corre
+                readTimeout = 6000
+            }
+
+        /** Total del archivo según la respuesta (206) */
+        private fun totalOf(c: HttpURLConnection): Long? = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+
+        /**
+         * Abre la conexión desde [pos] (reintenta unos 25 s). Siempre del MISMO archivo que lo ya
+         * entregado al reproductor: si YouTube ofrece otra versión (otro tamaño), sus bytes no le
+         * calzan. Si YouTube niega el resto (403), se pide al tiro otra dirección; si la niega
+         * también, se pide desde el byte 0 saltando lo ya entregado; si tampoco, se usa otra pista
+         * con el mismo archivo. Antes se insistía 25 s con la misma: al terminarse el comienzo
+         * guardado (~30 s) la canción se cortaba y pasaba a la siguiente, cada vez que se ponía
+         */
         private fun open() {
+            if (AudioServer.isChanged(id, total)) throw java.io.IOException("cambió el audio")
             val started = System.currentTimeMillis()
             var attempt = 0
+            var mismatches = 0
+            var forbidden = 0
+            var freshNext = false
             while (true) {
                 if (closed) throw java.io.IOException("cerrado")
+                if (attempt > 12 || System.currentTimeMillis() - started > 30_000) throw java.io.IOException("sin audio")
                 val end = minOf(total - 1, pos + AudioServer.CHUNK - 1)
-                val r = runCatching { AudioServer.resolve(id, fresh = attempt > 0 && attempt % 2 == 0, background = background) }.getOrNull()
+                val r = runCatching { AudioServer.resolve(id, fresh = freshNext || (attempt > 0 && attempt % 2 == 0), background = background, wantTotal = total) }.getOrNull()
+                freshNext = false
                 if (r != null) {
-                    val c = (URL(r.url).openConnection() as HttpURLConnection).apply {
-                        setRequestProperty("User-Agent", r.userAgent)
-                        setRequestProperty("Range", "bytes=$pos-$end")
-                        connectTimeout = 8000
-                        // Conexión colgada (no se corta pero no llega nada, típico de la señal móvil):
-                        // a los 6 s sin recibir nada se reconecta. Solo cuenta mientras se espera
-                        // audio; con el reproductor lleno no se lee y no corre
-                        readTimeout = 6000
-                    }
-                    val code = runCatching { c.responseCode }.getOrDefault(-1)
-                    // Otra versión del archivo (otro tamaño): lo que ya se entregó no le calza
-                    val got = if (code == 206) c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() else null
-                    if (got != null && got != total) {
+                    mime = r.mime
+                    // (YouTube ya negó pedir desde la mitad esta canción: se pide desde el comienzo)
+                    if (!AudioServer.zeroOnly(id) || pos == 0L || !openFromZero(r, end)) {
+                        val c = connect(r.url, r.userAgent, pos, end)
+                        val code = runCatching { c.responseCode }.getOrDefault(-1)
+                        val got = if (code == 206) totalOf(c) else null
+                        if (got != null && got != total) {
+                            // Otra versión del archivo: se busca otra vez (puede haber otra pista con el
+                            // mismo); a la 3ª se descarta el comienzo y el reproductor recarga la canción
+                            // desde su segundo (lee el archivo nuevo desde el principio)
+                            c.disconnect()
+                            AudioServer.cache.remove(id)
+                            if (++mismatches >= 3) {
+                                AudioServer.fileChanged(id, total)
+                                throw java.io.IOException("cambió el audio")
+                            }
+                            freshNext = true
+                            attempt++
+                            continue
+                        }
+                        if (code == 206 || (code == 200 && pos == 0L)) {
+                            conn = c
+                            inner = c.inputStream
+                            chunkEnd = end
+                            return
+                        }
                         c.disconnect()
-                        AudioServer.dropHead(id)
-                        throw java.io.IOException("cambió el audio")
-                    }
-                    if (code == 206 || (code == 200 && pos == 0L)) {
-                        conn = c
-                        inner = c.inputStream
-                        chunkEnd = end
-                        return
-                    }
-                    c.disconnect()
-                    if (code == 403 || code == 410) AudioServer.cache.remove(id)
+                        if (code == 403 || code == 410) {
+                            AudioServer.cache.remove(id)
+                            forbidden++
+                            if (forbidden == 1) {
+                                freshNext = true
+                                attempt++
+                                continue
+                            }
+                            // Negado también con dirección nueva: desde el byte 0
+                            if (pos > 0 && openFromZero(r, end)) {
+                                AudioServer.markZeroOnly(id)
+                                return
+                            }
+                            // Pista bloqueada: se usa otra con el mismo archivo, si hay
+                            AudioServer.blockStream(id, r.url)
+                            if (AudioServer.blockedAll(id, total)) {
+                                AudioServer.fileChanged(id, total)
+                                throw java.io.IOException("pista bloqueada")
+                            }
+                            freshNext = true
+                            attempt++
+                            continue
+                        }
+                    } else return
                 }
                 attempt++
                 if (attempt > 10 || System.currentTimeMillis() - started > 25_000) throw java.io.IOException("sin audio")
                 Thread.sleep(minOf(3000L, 300L * attempt))
+            }
+        }
+
+        /** Pide desde el byte 0 y salta lo ya entregado (YouTube que niega pedir desde la mitad) */
+        private fun openFromZero(r: AudioServer.Resolved, end: Long): Boolean {
+            // (Una canción muy larga: saltar tanto no conviene)
+            if (pos > 24L * 1024 * 1024) return false
+            val c = connect(r.url, r.userAgent, 0, end)
+            val code = runCatching { c.responseCode }.getOrDefault(-1)
+            val got = if (code == 206) totalOf(c) else if (code == 200) c.contentLengthLong.takeIf { it > 0 } else null
+            if ((code != 206 && code != 200) || got != total) {
+                c.disconnect()
+                return false
+            }
+            return try {
+                val inp = c.inputStream
+                val buf = ByteArray(64 * 1024)
+                var skipped = 0L
+                while (skipped < pos) {
+                    if (closed) throw java.io.IOException("cerrado")
+                    val n = inp.read(buf, 0, minOf(buf.size.toLong(), pos - skipped).toInt())
+                    if (n < 0) throw java.io.IOException("cortado al saltar")
+                    skipped += n
+                }
+                conn = c
+                inner = inp
+                chunkEnd = end
+                Log.i(TAG, "Resto de $id desde el comienzo (YouTube negó pedirlo desde $pos)")
+                true
+            } catch (e: java.io.IOException) {
+                c.disconnect()
+                if (closed) throw e
+                false
             }
         }
 
@@ -1093,6 +1259,7 @@ object AudioServer {
         val head = if (video || watch || castPart.isNotEmpty()) null else headOf(id)
         if (head != null && start < head.bytes.size && usable(head)) {
             if (start == 0L && !background) noteStart(id, "precargada", 0, false, 0)
+            if (start == 0L && reqEnd == null) noteServed(id, head.total)
             // Pedido hasta el final (o sin rango, como el reproductor del teléfono): se entrega el
             // comienzo guardado y, pegado, el resto desde YouTube. Antes se entregaba solo el
             // comienzo (~30 s) y el reproductor del teléfono creía que la canción terminaba ahí
@@ -1134,12 +1301,26 @@ object AudioServer {
 
     private fun streamNet(id: String, start: Long, reqEnd: Long?, rangeHeader: String?, retry: Boolean, background: Boolean, video: Boolean, watch: Boolean, castPart: String): NanoHTTPD.Response {
         val measure = start == 0L && retry && !background && !video && !watch && castPart.isEmpty()
+        val audioOnly = !video && !watch && castPart.isEmpty()
+        // Desde la mitad de una canción que el reproductor ya está recibiendo (se retoma tras un
+        // corte): del MISMO archivo, o error. Antes se buscaba la dirección de nuevo y, si YouTube
+        // entregaba otra versión, al reproductor le llegaban bytes de otro archivo y la canción
+        // saltaba a la siguiente
+        // (Solo el reproductor: pide hasta el final. Las descargas por partes piden con fin y no cambian)
+        val want = if (audioOnly && start > 0 && reqEnd == null) servedTotal[id] ?: headOf(id)?.total?.takeIf { it > 0 } else null
+        if (want != null && start < want) {
+            val rest = NetRest(id, start, want, background)
+            rest.prime()
+            val res = NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.PARTIAL_CONTENT, rest.mime, rest, want - start)
+            res.addHeader("Content-Range", "bytes $start-${want - 1}/$want")
+            return cors(res)
+        }
         val hadResolved = measure && cache[id]?.let { System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000 } == true
         val t0 = System.currentTimeMillis()
         val r = if (castPart.startsWith("m")) resolvePhoneVideo(id, castPart.drop(1).toIntOrNull() ?: 480, fresh = !retry)
             else if (castPart.isNotEmpty()) resolveCast(id, fresh = !retry).let { if (castPart == "v") it.video.r else it.audio.r }
             else if (watch) resolveWatch(id, fresh = !retry).first.let { if (it.mime == "muxed") Resolved(it.url, "video/mp4", it.userAgent, it.at) else it }
-            else if (video) resolveVideo(id, fresh = !retry) else resolve(id, fresh = !retry, background = background)
+            else if (video) resolveVideo(id, fresh = !retry) else resolve(id, fresh = !retry, background = background, wantTotal = want)
         // Pedido hasta el final: la canción entera (de a tramos de 8 MB por dentro). El reproductor
         // del teléfono creía que la canción terminaba al final del primer tramo
         val whole = reqEnd == null && !video && !watch && castPart.isEmpty()
@@ -1178,6 +1359,13 @@ object AudioServer {
         }
         val length = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
         val total = conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+        // (un pedazo de la mitad de otro archivo no le sirve al reproductor)
+        if (want != null && total != null && total != want) {
+            conn.disconnect()
+            fileChanged(id, want)
+            throw IllegalStateException("cambió el audio")
+        }
+        if (audioOnly && start == 0L && reqEnd == null && total != null) noteServed(id, total)
         // Hasta el final: este tramo y, pegado, el resto (el reproductor del teléfono no pide más)
         // (también el primer tramo: si se cae a mitad, se reconecta solo desde el mismo byte)
         if (whole && total != null && length > 0 && start + length <= total) {
