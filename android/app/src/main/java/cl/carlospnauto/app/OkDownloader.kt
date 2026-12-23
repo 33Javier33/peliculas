@@ -43,9 +43,9 @@ class OkDownloader private constructor() : Downloader() {
         return try {
             call(extract, req, request)
         } catch (e: java.io.IOException) {
-            // Conexión colgada o caída: otra vez, con una conexión nueva (no la que falló)
+            // Conexión colgada o caída: otra vez, limpiando las conexiones viejas sin fugar otro pool
             extract.connectionPool.evictAll()
-            call(extract.newBuilder().connectionPool(okhttp3.ConnectionPool()).build(), req, request)
+            call(extract, req, request)
         }
     }
 

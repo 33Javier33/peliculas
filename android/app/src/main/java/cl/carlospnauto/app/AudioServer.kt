@@ -356,11 +356,17 @@ object AudioServer {
             // ?start=N (sin cabecera Range) para descargar por partes desde la página
             val range = session.headers["range"] ?: session.parameters["start"]?.firstOrNull()?.toLongOrNull()?.let { "bytes=$it-" }
             stream(id, range, retry = true, background = session.parameters["bg"]?.firstOrNull() == "1")
+        } catch (e: AudioChangedException) {
+            Log.w(TAG, "Audio cambiado para $id: ${e.message}")
+            cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.GONE, "text/plain", e.message ?: "cambió el audio"))
         } catch (e: Exception) {
             Log.w(TAG, "Sin audio para $id: ${e.message}")
             cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "text/plain", e.message ?: "error"))
         }
     }
+
+    /** El archivo que recibía el reproductor cambió o quedó bloqueado: el teléfono debe recargar desde 0 */
+    private class AudioChangedException(message: String) : java.io.IOException(message)
 
     // Bitrate (kbps) de las pistas de audio de YouTube por su tipo (itag)
     private val ITAG_KBPS = mapOf(774 to 256, 141 to 256, 251 to 160, 338 to 480, 140 to 128, 171 to 128, 250 to 70, 249 to 50, 139 to 48, 600 to 35, 599 to 30)
@@ -406,7 +412,9 @@ object AudioServer {
     // Un video a la vez: si llegan varios pedidos del mismo (reproductor, siguiente canción,
     // descarga), el primero lo busca y los demás esperan su resultado (antes cada uno repetía todo
     // el trabajo y se estorbaban: la canción tardaba más de un minuto en empezar)
-    private val locks = ConcurrentHashMap<String, Any>()
+    // Locks particionados fijos: evita fugas de memoria y elimina el locks.clear() que podía romper la exclusión mutua
+    private val lockStripes = Array(64) { Any() }
+    private fun lockFor(key: String): Any = lockStripes[(key.hashCode() and 0x7fffffff) % lockStripes.size]
 
     // Hilos que buscan un audio en segundo plano (prioridad baja): si esa canción se pide para
     // sonar, se le sube la prioridad a esa búsqueda (antes, la canción esperaba a la búsqueda lenta)
@@ -423,18 +431,20 @@ object AudioServer {
     // de un Short esperaba a una preparación en segundo plano que casi no recibía procesador
     private val infoTid = ConcurrentHashMap<String, Int>()
 
-    private fun streamInfo(id: String, fresh: Boolean = false): StreamInfo {
+    private fun streamInfo(id: String, fresh: Boolean = false, force: Boolean = false): StreamInfo {
         val now = System.currentTimeMillis()
-        infoCache[id]?.let { if (!fresh && now - it.second < INFO_TTL) return it.first }
+        infoCache[id]?.let { if (!fresh && !force && now - it.second < INFO_TTL) return it.first }
         infoTid[id]?.let { tid ->
             runCatching {
                 val mine = android.os.Process.getThreadPriority(android.os.Process.myTid())
                 if (android.os.Process.getThreadPriority(tid) > mine) android.os.Process.setThreadPriority(tid, mine)
             }
         }
-        val lock = locks.getOrPut("i:$id") { Any() }
+        val lock = lockFor("i:$id")
         synchronized(lock) {
-            infoCache[id]?.let { if ((!fresh || System.currentTimeMillis() - it.second < 20_000) && System.currentTimeMillis() - it.second < INFO_TTL) return it.first }
+            if (!force) {
+                infoCache[id]?.let { if ((!fresh || System.currentTimeMillis() - it.second < 20_000) && System.currentTimeMillis() - it.second < INFO_TTL) return it.first }
+            }
             infoTid[id] = android.os.Process.myTid()
             val info = try {
                 StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
@@ -451,20 +461,20 @@ object AudioServer {
     private fun fits(id: String, r: Resolved, wantTotal: Long?): Boolean =
         !isBlocked(id, r.url) && (wantTotal == null || clenOf(r.url).let { it == null || it == wantTotal })
 
-    fun resolve(id: String, fresh: Boolean = false, background: Boolean = false, wantTotal: Long? = null): Resolved {
+    fun resolve(id: String, fresh: Boolean = false, background: Boolean = false, wantTotal: Long? = null, force: Boolean = false): Resolved {
         val fresh0 = cache[id]
-        if (!fresh && fresh0 != null && System.currentTimeMillis() - fresh0.at < 3 * 60 * 60 * 1000 && fits(id, fresh0, wantTotal)) return fresh0
+        if (!fresh && !force && fresh0 != null && System.currentTimeMillis() - fresh0.at < 3 * 60 * 60 * 1000 && fits(id, fresh0, wantTotal)) return fresh0
         if (!background) resolvingTid[id]?.let { tid -> runCatching { android.os.Process.setThreadPriority(tid, android.os.Process.THREAD_PRIORITY_DEFAULT) } }
-        val lock = locks.getOrPut(id) { Any() }
+        val lock = lockFor(id)
         synchronized(lock) {
             val hit = cache[id]
-            // Otro pedido ya lo resolvió mientras se esperaba (también si se pidió "fresco")
-            if (hit != null && (!fresh || System.currentTimeMillis() - hit.at < 20_000) && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000 && fits(id, hit, wantTotal)) return hit
-            return resolveNow(id, background, fresh, wantTotal).also { if (locks.size > 300) locks.clear() }
+            // Otro pedido ya lo resolvió mientras se esperaba (también si se pidió "fresco", salvo que sea forzado tras error)
+            if (!force && hit != null && (!fresh || System.currentTimeMillis() - hit.at < 20_000) && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000 && fits(id, hit, wantTotal)) return hit
+            return resolveNow(id, background, fresh, wantTotal, force)
         }
     }
 
-    private fun resolveNow(id: String, background: Boolean, fresh: Boolean = false, wantTotal: Long? = null): Resolved {
+    private fun resolveNow(id: String, background: Boolean, fresh: Boolean = false, wantTotal: Long? = null, force: Boolean = false): Resolved {
         // Sacar el audio de YouTube usa harto procesador (descifra su código). La canción que se va
         // a escuchar va con prioridad normal (que empiece rápido); lo que se prepara o descarga en
         // segundo plano, con prioridad baja (para no trabar la pantalla ni la canción que suena)
@@ -473,7 +483,7 @@ object AudioServer {
         android.os.Process.setThreadPriority(if (background) android.os.Process.THREAD_PRIORITY_BACKGROUND else android.os.Process.THREAD_PRIORITY_DEFAULT)
         if (background) resolvingTid[id] = thread
         val info = try {
-            streamInfo(id, fresh)
+            streamInfo(id, fresh, force)
         } finally {
             resolvingTid.remove(id)
             android.os.Process.setThreadPriority(prevPriority)
@@ -551,7 +561,7 @@ object AudioServer {
         val key = "$id@$maxH"
         val hit = pcache[key]
         if (!fresh && hit != null && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000) return hit
-        val lock = locks.getOrPut("p:$key") { Any() }
+        val lock = lockFor("p:$key")
         synchronized(lock) {
             pcache[key]?.let { if (!fresh || System.currentTimeMillis() - it.at < 20_000) if (System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000) return it }
             val info = streamInfo(id, fresh)
@@ -584,7 +594,7 @@ object AudioServer {
     private fun resolveCast(id: String, fresh: Boolean): CastDash {
         val hit = dcache[id]
         if (!fresh && hit != null && System.currentTimeMillis() - hit.at < 3 * 60 * 60 * 1000) return hit
-        val lock = locks.getOrPut("d:$id") { Any() }
+        val lock = lockFor("d:$id")
         synchronized(lock) {
             dcache[id]?.let { if (!fresh || System.currentTimeMillis() - it.at < 20_000) if (System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000) return it }
             val info = streamInfo(id, fresh)
@@ -1029,18 +1039,20 @@ object AudioServer {
          * guardado (~30 s) la canción se cortaba y pasaba a la siguiente, cada vez que se ponía
          */
         private fun open() {
-            if (AudioServer.isChanged(id, total)) throw java.io.IOException("cambió el audio")
+            if (AudioServer.isChanged(id, total)) throw AudioServer.AudioChangedException("cambió el audio")
             val started = System.currentTimeMillis()
             var attempt = 0
             var mismatches = 0
             var forbidden = 0
             var freshNext = false
+            var forceNext = false
             while (true) {
                 if (closed) throw java.io.IOException("cerrado")
                 if (attempt > 12 || System.currentTimeMillis() - started > 30_000) throw java.io.IOException("sin audio")
                 val end = minOf(total - 1, pos + AudioServer.CHUNK - 1)
-                val r = runCatching { AudioServer.resolve(id, fresh = freshNext || (attempt > 0 && attempt % 2 == 0), background = background, wantTotal = total) }.getOrNull()
+                val r = runCatching { AudioServer.resolve(id, fresh = freshNext || (attempt > 0 && attempt % 2 == 0), background = background, wantTotal = total, force = forceNext) }.getOrNull()
                 freshNext = false
+                forceNext = false
                 if (r != null) {
                     mime = r.mime
                     // (YouTube ya negó pedir desde la mitad esta canción: se pide desde el comienzo)
@@ -1056,9 +1068,10 @@ object AudioServer {
                             AudioServer.cache.remove(id)
                             if (++mismatches >= 3) {
                                 AudioServer.fileChanged(id, total)
-                                throw java.io.IOException("cambió el audio")
+                                throw AudioServer.AudioChangedException("cambió el audio")
                             }
                             freshNext = true
+                            forceNext = mismatches >= 2
                             attempt++
                             continue
                         }
@@ -1074,6 +1087,7 @@ object AudioServer {
                             forbidden++
                             if (forbidden == 1) {
                                 freshNext = true
+                                forceNext = true
                                 attempt++
                                 continue
                             }
@@ -1086,9 +1100,10 @@ object AudioServer {
                             AudioServer.blockStream(id, r.url)
                             if (AudioServer.blockedAll(id, total)) {
                                 AudioServer.fileChanged(id, total)
-                                throw java.io.IOException("pista bloqueada")
+                                throw AudioServer.AudioChangedException("pista bloqueada")
                             }
                             freshNext = true
+                            forceNext = true
                             attempt++
                             continue
                         }
@@ -1192,7 +1207,7 @@ object AudioServer {
         // Mientras suena el comienzo, ya se busca la dirección del resto (antes se buscaba recién al
         // terminarse el comienzo: con señal lenta, la canción quedaba muda esperando)
         if (cache[id]?.let { System.currentTimeMillis() - it.at < 3 * 60 * 60 * 1000 } != true) {
-            Thread { runCatching { resolve(id, background = background) } }.start()
+            Thread { runCatching { resolve(id, background = background, wantTotal = head.total) } }.start()
         }
         val rest = NetRest(id, from, head.total, background)
         val first = java.io.ByteArrayInputStream(head.bytes, start.toInt(), (head.bytes.size - start).toInt())
@@ -1363,7 +1378,7 @@ object AudioServer {
         if (want != null && total != null && total != want) {
             conn.disconnect()
             fileChanged(id, want)
-            throw IllegalStateException("cambió el audio")
+            throw AudioChangedException("cambió el audio")
         }
         if (audioOnly && start == 0L && reqEnd == null && total != null) noteServed(id, total)
         // Hasta el final: este tramo y, pegado, el resto (el reproductor del teléfono no pide más)

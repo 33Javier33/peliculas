@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getNationalChannels, getThemedChannels } from '@/lib/tv'
 import { getRequestRegion } from '@/lib/region'
 import { getPlutoChannels } from '@/lib/pluto'
+import { PLUTO_KEY } from '@/lib/pluto-rows'
 
 // /api/tv?list=cl | ?list=cl-rm (región) | ?list=spa (en español, todo el mundo) | ?list=news ; sin list → país del usuario
 export const maxDuration = 60
@@ -14,6 +15,18 @@ export async function GET(request: NextRequest) {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || request.headers.get('x-real-ip')
     try {
       const channels = await getPlutoChannels(ip || null, getRequestRegion(request))
+      // Con ?pk=1, la llave JWT (~2,3 KB) va una sola vez en «p» (antes se repetía ~900 veces: ~2,4 MB sin comprimir)
+      if (request.nextUrl.searchParams.get('pk') === '1') {
+        const key = channels[0]?.url.match(/%3F(.{200,}?)&s=/)?.[1]
+        const out = key
+          ? channels.map((c) => ({
+              ...c,
+              url: c.url.split(key).join(PLUTO_KEY),
+              fallbackUrl: c.fallbackUrl?.split(key).join(PLUTO_KEY),
+            }))
+          : channels
+        return NextResponse.json({ channels: out, list: 'pluto', p: key ?? '' }, { headers: { 'Cache-Control': 'private, max-age=300' } })
+      }
       return NextResponse.json({ channels, list: 'pluto' }, { headers: { 'Cache-Control': 'private, max-age=300' } })
     } catch (err) {
       return NextResponse.json({ error: (err as Error).message, channels: [], list: 'pluto' }, { status: 502 })

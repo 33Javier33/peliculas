@@ -29,42 +29,90 @@ function isPlaylist(url: string, contentType: string, head: string) {
   return /mpegurl/i.test(contentType) || /\.m3u8?(\?|$)/i.test(url) || head.startsWith('#EXTM3U')
 }
 
+function parseHttpUrl(raw: string): URL | null {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u : null
+  } catch {
+    return null
+  }
+}
+
+// Defensa en Edge (sin DNS): evita que una redirección 302 salte a IPs locales o metadatos internos
+function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true
+  if (h === '::1' || h === '::' || /^(fc|fd|fe80:)/i.test(h)) return true
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return true
+  }
+  return false
+}
+
 export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams
   const url = p.get('u') || ''
   const headers = { referrer: p.get('r') || undefined, userAgent: p.get('a') || undefined, mediaOnly: p.get('k') === 'm' || undefined }
   const signed = /^https?:\/\//i.test(url) ? await verify(url, headers, p.get('s') || '') : null
   if (!signed) return new Response('Firma no válida', { status: 403, headers: CORS })
+  let refOrigin: string | undefined
+  if (headers.referrer) {
+    const refUrl = parseHttpUrl(headers.referrer)
+    if (!refUrl) return new Response('Referer no válido', { status: 400, headers: CORS })
+    refOrigin = refUrl.origin
+  }
   // Enlace de un usuario (o firmado con la clave antigua): solo audio y video, y lo que salga
   // de sus listas queda igual de limitado
   const mediaOnly = !!headers.mediaOnly || signed === 'legacy'
   const subHeaders = { referrer: headers.referrer, userAgent: headers.userAgent, mediaOnly: mediaOnly || undefined }
 
   let upstream: Response
+  let currentUrl = url
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), isSegment(url) ? 20000 : 10000)
   try {
     // El tiempo límite es para que responda; después se deja pasar todo el contenido
     // (un archivo de audio largo puede tardar minutos en llegar completo)
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), isSegment(url) ? 20000 : 10000)
     const range = req.headers.get('range')
-    upstream = await fetch(url, {
-      headers: {
-        'User-Agent': headers.userAgent || 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
-        ...(headers.referrer ? { Referer: headers.referrer, Origin: new URL(headers.referrer).origin } : {}),
-        ...(range ? { Range: range } : {}),
-      },
-      redirect: 'follow',
-      cache: 'no-store',
-      signal: ctrl.signal,
-    })
-    clearTimeout(timer)
+    const reqHeaders: Record<string, string> = {
+      'User-Agent': headers.userAgent || 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+      ...(headers.referrer && refOrigin ? { Referer: headers.referrer, Origin: refOrigin } : {}),
+      ...(range ? { Range: range } : {}),
+    }
+    let resp: Response | null = null
+    for (let hops = 0; hops <= 5; hops++) {
+      const parsed = parseHttpUrl(currentUrl)
+      if (!parsed || (hops > 0 && isPrivateHost(parsed.hostname))) {
+        return new Response('Destino no permitido', { status: 403, headers: CORS })
+      }
+      resp = await fetch(currentUrl, {
+        headers: reqHeaders,
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: ctrl.signal,
+      })
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get('location')
+        resp.body?.cancel().catch(() => {})
+        if (!loc || hops === 5) return new Response('Canal no disponible', { status: 502, headers: CORS })
+        currentUrl = new URL(loc, currentUrl).toString()
+        continue
+      }
+      break
+    }
+    if (!resp) return new Response('Canal no disponible', { status: 502, headers: CORS })
+    upstream = resp
   } catch {
     return new Response('Canal no disponible', { status: 502, headers: CORS })
+  } finally {
+    clearTimeout(timer)
   }
   if (!upstream.ok) return new Response('Canal no disponible', { status: upstream.status, headers: CORS })
 
   const contentType = upstream.headers.get('content-type') || ''
-  const finalUrl = upstream.url || url
+  const finalUrl = upstream.url || currentUrl
   // (Un canal de TV que manda sus segmentos con otro tipo sigue sirviendo: se entregan como binario)
   const safeType = (ct: string) => (isMediaType(ct) ? ct || 'video/mp2t' : 'application/octet-stream')
   const looksText = /mpegurl|text|octet-stream/i.test(contentType)
