@@ -426,6 +426,17 @@ object NativePlayer {
         // Se recuerda: tras reiniciarse la app, el play del widget o del auto suena al mismo volumen
         // (antes partía al 100 % y bajaba al despertar la página)
         if (nv > 0f && nv != pageVolume) runCatching { app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putFloat("vol", nv)?.apply() }
+        // (la página dejó la música en silencio mientras sonaba: también es un corte)
+        val playingNow = exo?.playWhenReady == true
+        if (nv <= 0f && pageVolume > 0f && playingNow) {
+            mutedAt = SystemClock.elapsedRealtime()
+            ev("la página puso el volumen en 0")
+        } else if (nv > 0f && pageVolume <= 0f && mutedAt > 0L) {
+            val ms = SystemClock.elapsedRealtime() - mutedAt
+            mutedAt = 0L
+            ev("la página devolvió el volumen (${ms} ms en silencio)")
+            if (ms >= 500 && playingNow) cutGen++
+        }
         pageVolume = nv
         applyVolume()
     }
@@ -777,6 +788,37 @@ object NativePlayer {
         }
     }
 
+    // ===== Silencio sin pausa (para el registro) =====
+    // Un corte que no pasa por «cargando»: suena, pero la posición no avanza (la salida de sonido se
+    // detuvo un momento) o el volumen quedó en 0. Se cuenta en cutGen y la página lo informa
+    @Volatile private var cutGen = 0
+    private var silPrevAt = 0L
+    private var silPrevPos = -1L
+    private var silPrevItem = -1
+    private var silMs = 0L
+    private var mutedAt = 0L
+    private fun watchSilence(p: ExoPlayer) {
+        val now = SystemClock.elapsedRealtime()
+        val pos = p.currentPosition
+        val wall = now - silPrevAt
+        val playing = p.isPlaying && !isRadio()
+        if (playing && silPrevPos >= 0 && silPrevItem == itemGen && wall in 1..3000) {
+            val got = pos - silPrevPos
+            if (got < 0 || got > wall * 3) silMs = 0L // (un salto)
+            else if (got < wall / 4) silMs += wall
+            else if (got >= wall / 2) {
+                if (silMs >= 500) {
+                    cutGen++
+                    ev("sonaba sin avanzar ${silMs} ms")
+                }
+                silMs = 0L
+            }
+        } else silMs = 0L
+        silPrevAt = now
+        silPrevPos = pos
+        silPrevItem = itemGen
+    }
+
     // Mientras suena: posición al día y aviso de que hay sonido (así nada lo trae adelante)
     private val ticker = object : Runnable {
         override fun run() {
@@ -786,6 +828,7 @@ object NativePlayer {
             checkRadio(p)
             runCatching { watchSound(p) }
             runCatching { guardBackground(p) }
+            runCatching { watchSilence(p) }
             main.postDelayed(this, if (p.isPlaying) 250L else 1000L)
         }
     }
@@ -803,7 +846,7 @@ object NativePlayer {
             .put("itemGen", itemGen).put("itemReason", itemReason)
             .put("pauseGen", pauseGen).put("pauseReason", pauseReason).put("playGen", playGen)
             .put("errGen", errGen).put("err", err).put("endGen", endGen)
-            .put("gain", gainDb.toDouble())
+            .put("gain", gainDb.toDouble()).put("cutGen", cutGen)
             .apply { if (isRadio()) put("radio", radioJson()) }
             .toString()
     }

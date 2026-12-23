@@ -774,19 +774,30 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   let shownAt = document.visibilityState === 'visible' ? performance.now() : 0
   let cutAt = 0
   let cutReported = false
+  let lastCutGen = -1
+  const report = (what: string) => {
+    cutReported = true
+    let log = ''
+    try {
+      log = (n as unknown as { npEvents?: () => string }).npEvents?.() ?? ''
+    } catch {}
+    reportError('corte-al-volver', `${what} al volver a la app · ${log}`.slice(0, 500))
+  }
   const watchCut = (s: State) => {
+    // (silencio sin pausa que cuenta el teléfono: salida de sonido detenida o volumen en 0)
+    const cg = (s as State & { cutGen?: number }).cutGen
+    if (typeof cg === 'number') {
+      const changed = lastCutGen >= 0 && cg !== lastCutGen
+      lastCutGen = cg
+      if (changed && !cutReported && shownAt && performance.now() - shownAt < 20000) return report('Silencio sin pausa')
+    }
     if (cutReported || !shownAt || performance.now() - shownAt > 20000) return
     if (!s.playing && wasPlaying && s.pw) cutAt = performance.now()
     else if (s.playing && cutAt) {
       const ms = performance.now() - cutAt
       cutAt = 0
       if (ms < 600) return
-      cutReported = true
-      let log = ''
-      try {
-        log = (n as unknown as { npEvents?: () => string }).npEvents?.() ?? ''
-      } catch {}
-      reportError('corte-al-volver', `Corte de ${(ms / 1000).toFixed(1)} s al volver a la app · ${log}`.slice(0, 500))
+      report(`Corte de ${(ms / 1000).toFixed(1)} s`)
     } else if (!s.pw) cutAt = 0
   }
   let timer = window.setInterval(tick, 250)
