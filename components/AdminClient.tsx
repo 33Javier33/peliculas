@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { ShieldCheck, Users, Smartphone, Music2, Bug, RefreshCw, Loader2, CheckCircle2, RotateCcw, Database, UserRound, LogOut, Play, Pause, Layers, ChevronDown, Globe, Info, Clock } from 'lucide-react'
+import { ShieldCheck, Users, Smartphone, Music2, Bug, RefreshCw, Loader2, Database, UserRound, LogOut, Play, Pause, Layers, Globe, Info, Clock } from 'lucide-react'
 import { callAccount } from '@/lib/account-sync'
 import { useMusicStore } from '@/store/musicStore'
 
@@ -9,6 +9,7 @@ import { useMusicStore } from '@/store/musicStore'
 // este dispositivo hasta cerrarla aquí. Así se pasa de una a otra sin pedir otro código.
 import { ADMIN_KEY } from '@/lib/admin-session'
 import AdminDevices, { type Equipo } from '@/components/AdminDevices'
+import AdminErrors from '@/components/AdminErrors'
 type AdminSession = { email: string; token: string }
 function readAdmin(): AdminSession | null {
   try {
@@ -330,91 +331,6 @@ function SongList({ songs }: { songs: Song[] }) {
   )
 }
 
-function ErrorCard({ e, note, setNote, onMark }: { e: Err; note: string; setNote: (v: string) => void; onMark: (a: 'resolver' | 'reabrir') => void }) {
-  const [open, setOpen] = useState(false)
-  const casos = e.casos ?? []
-  const apps = Array.from(new Set(casos.map((c) => c.app)))
-  return (
-    <div className={`rounded-xl border p-3 ${e.resuelto ? 'border-emerald-400/20 bg-emerald-500/5 opacity-70' : e.grave ? 'border-red-400/25 bg-red-500/5' : 'border-white/10 bg-surface-2/40'}`}>
-      <p className="text-sm text-white font-semibold break-words">{e.mensaje}</p>
-      <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-[11px] text-slate-400">
-        <span>
-          <b className="text-slate-300">{e.veces}</b> {e.veces === 1 ? 'vez' : 'veces'} · <b className="text-slate-300">{e.dispositivos}</b> {e.dispositivos === 1 ? 'dispositivo' : 'dispositivos'}
-        </span>
-        <span>
-          Última: <b className="text-slate-300">{exact(e.ultima)}</b>
-        </span>
-        {e.primera && e.veces > 1 && <span>Primera: {exact(e.primera)}</span>}
-        <span>{(apps.length ? apps : e.versiones.map((v) => v.split(' ')[0])).map(appName).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span>
-      </div>
-      <div className="mt-2 text-xs leading-relaxed">
-        <p className="text-slate-300">
-          <b className="text-slate-200">Causa:</b> {e.causa}
-        </p>
-        <p className="text-slate-300">
-          <b className="text-slate-200">Cómo se soluciona:</b> {e.solucion}
-        </p>
-        {e.notaAnterior && <p className="text-amber-200 mt-1">Volvió a pasar después de marcarlo resuelto ({e.notaAnterior}).</p>}
-      </div>
-      <button onClick={() => setOpen(!open)} className="mt-2 inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white">
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} /> {open ? 'Ocultar' : 'Ver'} cuándo y a quién ({casos.length || e.veces})
-      </button>
-      {open && (
-        <div className="mt-2 rounded-lg border border-white/8 overflow-hidden">
-          {casos.length ? (
-            <div className="max-h-64 overflow-y-auto">
-              <table className="w-full text-[11px]">
-                <thead className="bg-white/5 text-slate-400 sticky top-0">
-                  <tr>
-                    <th className="text-left font-semibold px-2 py-1.5">Fecha y hora</th>
-                    <th className="text-left font-semibold px-2 py-1.5">Usuario</th>
-                    <th className="text-left font-semibold px-2 py-1.5">Dónde</th>
-                    <th className="text-left font-semibold px-2 py-1.5 hidden sm:table-cell">Página</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {casos.map((c, i) => (
-                    <tr key={i} className="border-t border-white/5 align-top">
-                      <td className="px-2 py-1.5 text-slate-200 whitespace-nowrap">{exact(c.at)}</td>
-                      <td className="px-2 py-1.5 text-slate-300 break-all">{c.cuenta || <span className="text-slate-500">Sin cuenta · disp. {c.device.slice(0, 6)}</span>}</td>
-                      <td className="px-2 py-1.5 text-slate-300">
-                        {appName(c.app)} {c.version}
-                        {!c.online && <span className="text-amber-300"> · sin internet</span>}
-                        {c.donde && <span className="block text-slate-500">{c.donde}</span>}
-                      </td>
-                      <td className="px-2 py-1.5 text-slate-400 hidden sm:table-cell">{c.pagina || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="p-2 text-[11px] text-slate-400">
-              Este error se anotó antes de que se guardara el detalle de cada caso. Dónde: {e.donde.join(', ')}
-              {e.paginas.length ? ` · Páginas: ${e.paginas.join(', ')}` : ''} · Versiones: {e.versiones.join(', ')}
-            </p>
-          )}
-        </div>
-      )}
-      {e.resuelto ? (
-        <div className="mt-2 flex items-center gap-2 text-xs text-emerald-300">
-          <CheckCircle2 className="w-4 h-4" /> Resuelto: {e.resuelto}
-          <button onClick={() => onMark('reabrir')} className="ml-auto inline-flex items-center gap-1 text-slate-400 hover:text-white">
-            <RotateCcw className="w-3.5 h-3.5" /> Reabrir
-          </button>
-        </div>
-      ) : (
-        <div className="mt-2 flex items-center gap-2">
-          <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="Nota (qué se hizo)" className="flex-1 min-w-0 rounded-lg bg-black/30 border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500" />
-          <button onClick={() => onMark('resolver')} className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 text-emerald-200 px-2.5 py-1.5 text-xs font-semibold">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Marcar resuelto
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
 export default function AdminClient() {
   const [session, setSession] = useState<AdminSession | null>(null)
   const token = session?.token ?? null
@@ -423,7 +339,6 @@ export default function AdminClient() {
   const [data, setData] = useState<Data | null>(null)
   const [loading, setLoading] = useState(false)
   const [songsRange, setSongsRange] = useState<'semana' | 'mes'>('semana')
-  const [notes, setNotes] = useState<Record<string, string>>({})
   const [verOpen, setVerOpen] = useState<string | null>(null)
   const [conFilter, setConFilter] = useState('')
   useEffect(() => {
@@ -452,11 +367,6 @@ export default function AdminClient() {
     load()
   }, [load])
 
-  const mark = async (mensaje: string, action: 'resolver' | 'reabrir') => {
-    await fetch('/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, action, mensaje, nota: notes[mensaje] ?? '' }) }).catch(() => {})
-    load()
-  }
-
   if (!mounted) return <div className="pt-24 min-h-screen" />
   if (!token) return <AdminLogin onDone={setSession} />
 
@@ -474,8 +384,6 @@ export default function AdminClient() {
 
   const s = data?.ok ? data : null
   const songs = s?.canciones?.[songsRange] ?? []
-  const errores = s?.errores ?? []
-  const abiertos = errores.filter((e) => !e.resuelto)
   const versiones = s?.versiones ?? []
   const viejas = versiones.filter((v) => !v.ultima && v.app !== 'web').reduce((n, v) => n + v.dispositivos, 0)
   const versionApps = Array.from(new Set(versiones.map((v) => v.app)))
@@ -747,18 +655,10 @@ export default function AdminClient() {
 
           <Card
             icon={<Bug className="w-5 h-5 text-violet-300" />}
-            title={`Errores (30 días) · ${abiertos.length} abiertos`}
-            help="Agrupados por mensaje. Toca «Ver cuándo y a quién» para ver la fecha y hora exactas de cada caso, el usuario (o «Sin cuenta») y si fue en la web o en la app."
+            title="Errores"
+            help="Uno por uno, del más reciente al más antiguo y separados por día. Elige el día o el período, filtra por app o por tipo, y toca un error para ver qué pasó, qué hacer y el detalle."
           >
-            {!errores.length ? (
-              <p className="text-slate-400 text-sm">Ningún error reportado.</p>
-            ) : (
-              <div className="space-y-3 max-h-[900px] overflow-y-auto pr-1">
-                {errores.map((e) => (
-                  <ErrorCard key={e.mensaje} e={e} note={notes[e.mensaje] ?? ''} setNote={(v) => setNotes((n) => ({ ...n, [e.mensaje]: v }))} onMark={(a) => mark(e.mensaje, a)} />
-                ))}
-              </div>
-            )}
+            <AdminErrors token={token} />
           </Card>
         </div>
       )}

@@ -78,8 +78,55 @@ async function summary(d: SupabaseClient) {
   return { ok: true, faltaSql: false, sqlViejo: !('conexiones' in r), sqlV5: !!det, equipos: det ?? [], ...rest, versiones, errores }
 }
 
+// ===== Errores uno por uno, por fecha (sección «Errores» del panel) =====
+/** Qué error es (sin los números que cambian en cada caso): así se agrupan los iguales */
+function errorKind(donde: string, mensaje: string): string {
+  if (donde === 'corte-al-volver') return 'corte-al-volver'
+  return mensaje.replace(/\d+([.,]\d+)?/g, '#').replace(/\s+/g, ' ').trim().slice(0, 160)
+}
+
+async function errorList(d: SupabaseClient, desde: string, hasta: string) {
+  const from = Date.parse(desde)
+  const to = Date.parse(hasta)
+  if (!from || !to || to <= from) return { ok: false, error: 'Fechas no válidas' }
+  const [rows, solved] = await Promise.all([
+    d
+      .from('uso_errores')
+      .select('id, at, app, version, cuenta, device, pagina, online, donde, mensaje')
+      .gte('at', new Date(from).toISOString())
+      .lt('at', new Date(to).toISOString())
+      .order('at', { ascending: false })
+      .limit(1500),
+    d.from('uso_errores_resueltos').select('mensaje, nota, at'),
+  ])
+  if (rows.error) throw rows.error
+  const res = new Map((solved.data ?? []).map((x) => [String(x.mensaje), x]))
+  type Row = { id: number; at: string; app: string; version: string; cuenta: string | null; device: string; pagina: string; online: boolean; donde: string; mensaje: string }
+  const list = ((rows.data ?? []) as Row[]).map((r) => {
+    const tipo = errorKind(r.donde, r.mensaje)
+    const s = res.get(tipo) ?? res.get(r.mensaje)
+    return {
+      id: r.id,
+      at: r.at,
+      app: r.app,
+      version: r.version,
+      cuenta: r.cuenta ?? '',
+      device: r.device.slice(0, 8),
+      pagina: r.pagina,
+      online: r.online,
+      donde: r.donde,
+      mensaje: r.mensaje,
+      tipo,
+      ...fixFor(r.mensaje, r.donde),
+      // Resuelto: marcado después de que pasó este caso
+      resuelto: s && Date.parse(String(s.at)) > Date.parse(r.at) ? String(s.nota || 'Resuelto') : null,
+    }
+  })
+  return { ok: true, errores: list, tope: list.length >= 1500 }
+}
+
 export async function POST(request: NextRequest) {
-  const body = (await request.json().catch(() => null)) as { token?: string; action?: string; mensaje?: string; nota?: string } | null
+  const body = (await request.json().catch(() => null)) as { token?: string; action?: string; mensaje?: string; nota?: string; desde?: string; hasta?: string } | null
   const d = db()
   if (!d) return json({ ok: false, error: 'Falta la variable SUPABASE_SERVICE_ROLE_KEY en Vercel' }, 500)
   const email = await adminEmail(d, body?.token).catch(() => null)
@@ -95,6 +142,7 @@ export async function POST(request: NextRequest) {
       if (error) throw error
       return json({ ok: true })
     }
+    if (body?.action === 'errores') return json(await errorList(d, String(body.desde ?? ''), String(body.hasta ?? '')))
     return json(await summary(d))
   } catch (e) {
     return json({ ok: false, error: (e as Error).message }, 500)
