@@ -33,6 +33,22 @@ object NativeEq {
     private var eq: Equalizer? = null
 
     /**
+     * Cuánto se sube el volumen para compensar el ecualizador (dB). En el reproductor del teléfono
+     * las bandas solo bajan (nunca satura) y esto lo devuelve con el realce de volumen del
+     * reproductor, que ya trae su propio limitador. Antes un segundo procesador pesado
+     * (DynamicsProcessing: limitador y compresor) quedaba siempre puesto: al volver a la app o al
+     * desbloquear, con el teléfono ocupado un instante, ese procesador se atrasaba y la música se
+     * cortaba. Ahora solo se usa si se pide el nivelador
+     */
+    @Volatile var makeupDb = 0f
+        private set
+    private fun setMakeup(db: Float) {
+        if (kotlin.math.abs(db - makeupDb) < 0.05f) return
+        makeupDb = db
+        NativePlayer.refreshGain()
+    }
+
+    /**
      * Sobre qué sonido trabaja: 0 = el sonido general del teléfono (página o reproductor antiguo),
      * o la sesión de audio del reproductor del teléfono nuevo. En la sesión propia solo toca la
      * música de la app: queda puesto también en pausa (no se suelta ni se vuelve a enchufar al dar
@@ -47,6 +63,7 @@ object NativeEq {
         val was = lastKey
         release()
         session = id
+        setMakeup(0f)
         loadWanted(c)
         main.removeCallbacks(idleOff)
         // En la sesión propia se deja puesto ya (antes de que suene nada)
@@ -156,6 +173,7 @@ object NativeEq {
         // en algunos teléfonos seguir enganchados al sonido general lo ensucia (chicharreo)
         if (!on) {
             release()
+            setMakeup(0f)
             lastKey = key
             lastResult = "ok"
             return "ok"
@@ -166,11 +184,15 @@ object NativeEq {
             lastResult = r
             failedAt = 0L
             // Otra app tiene el control: se suelta para volver a pedirlo la próxima vez
-            if (r == "busy") release()
+            if (r == "busy") {
+                release()
+                setMakeup(0f)
+            }
             r
         } catch (e: Throwable) {
             failedAt = System.currentTimeMillis()
             release()
+            setMakeup(0f)
             "unsupported"
         }
     }
@@ -192,9 +214,12 @@ object NativeEq {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return applyDp(on, gains, leveler, withEq = true) else throw e
         }
         // Android 9+: limitador final (y el nivelador si está activado), sin ecualizador por
-        // frecuencias (eso era lo pesado): las bandas que suben nunca pasan del máximo
+        // frecuencias (eso era lo pesado): las bandas que suben nunca pasan del máximo.
+        // Reproductor del teléfono: el procesador pesado solo con el nivelador (el limitador lo hace
+        // el realce de volumen del reproductor; ver makeupDb)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (on) runCatching { applyDp(true, gains, leveler, withEq = false) }.onFailure { runCatching { dp?.release() }; dp = null }
+            val needDp = on && (session == 0 || leveler)
+            if (needDp) runCatching { applyDp(true, gains, leveler, withEq = false) }.onFailure { runCatching { dp?.release() }; dp = null }
             else dp?.setEnabled(false)
         }
         return r
@@ -265,7 +290,11 @@ object NativeEq {
         // pase del máximo lo controla el limitador (applySoft), así no satura.
         val mean = levels.average()
         val top = levels.maxOrNull() ?: 0.0
-        val shift = if (top - mean > MAX_BOOST) MAX_BOOST - top else -mean
+        // Reproductor del teléfono: la banda más alta en 0 dB (nunca satura, sin limitador aparte) y
+        // el volumen perdido se devuelve con el realce del reproductor (hasta +4 dB)
+        val light = session != 0
+        val shift = if (light) -top else if (top - mean > MAX_BOOST) MAX_BOOST - top else -mean
+        if (light) setMakeup(((top - mean) * 0.9).coerceIn(0.0, 4.0).toFloat())
         for (b in 0 until n) {
             val mb = ((levels[b] + shift) * 100).toInt().coerceIn(range[0].toInt(), range[1].toInt())
             e.setBandLevel(b.toShort(), mb.toShort())
@@ -281,6 +310,8 @@ object NativeEq {
     @Synchronized
     fun rebind(c: Context?) {
         if (session == 0) return
+        // (sin ecualizador puesto no hay nada que rehacer)
+        if (dp == null && eq == null) return
         release()
         loadWanted(c)
         wanted?.let { applyInternal(it) }

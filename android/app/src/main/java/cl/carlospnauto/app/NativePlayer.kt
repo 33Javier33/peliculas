@@ -626,9 +626,10 @@ object NativePlayer {
                 // Otra app tuvo el sonido (grabar o escuchar un audio, una notificación larga):
                 // al volver, la salida se rehace antes de que suene (en algunos teléfonos quedaba
                 // muda con la barra avanzando)
-                val long = now - suppressedAt > 1000
+                val gone = now - suppressedAt
+                val long = gone > 1000
                 suppressedAt = 0L
-                if (long) exo?.let { if (it.playWhenReady) refreshOutput("vuelve el sonido") }
+                if (long) exo?.let { if (it.playWhenReady) refreshOutput("vuelve el sonido", effects = gone > 3000) }
             }
             snap()
         }
@@ -990,7 +991,7 @@ object NativePlayer {
      * Salida de sonido nueva sin perder el segundo: realce de volumen y ecualizador hechos de
      * nuevo y una pista de sonido nueva (saltar al mismo segundo la rehace; lo ya bajado se usa)
      */
-    private fun refreshOutput(why: String) {
+    private fun refreshOutput(why: String, effects: Boolean = true) {
         val p = exo ?: return
         val now = SystemClock.elapsedRealtime()
         if (now - refreshAt < 1500) return
@@ -998,10 +999,15 @@ object NativePlayer {
         Log.i(TAG, "Salida de sonido rehecha ($why)")
         ev("salida rehecha: $why")
         val sid = p.audioSessionId
-        runCatching { enhancer?.release() }
-        enhancer = null
-        runCatching { enhancer = LoudnessEnhancer(sid).apply { setEnabled(false) } }
-        runCatching { NativeEq.rebind(app) }
+        // (el realce de volumen y el ecualizador se rehacen solo si pudieron quedar trabados:
+        // llamada, grabación, otra app que tuvo el sonido un buen rato. Rehacerlos con música
+        // sonando también es un corte)
+        if (effects) {
+            runCatching { enhancer?.release() }
+            enhancer = null
+            runCatching { enhancer = LoudnessEnhancer(sid).apply { setEnabled(false) } }
+            runCatching { NativeEq.rebind(app) }
+        }
         applyVolume()
         if (p.mediaItemCount > 0 && (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING) && !isRadio()) {
             p.seekTo(p.currentPosition)
@@ -1070,17 +1076,24 @@ object NativePlayer {
 
     // ===== Volumen =====
 
+    /** El ecualizador cambió cuánto hay que subir el volumen (NativeEq.makeupDb) */
+    fun refreshGain() {
+        main.post { applyVolume() }
+    }
+
     private fun applyVolume() {
         val p = exo ?: return
+        // Lo que pide el normalizador más lo que devuelve el ecualizador (sus bandas solo bajan)
+        val total = gainDb + NativeEq.makeupDb
         // Bajar: con el volumen del reproductor. Subir: con el realce de volumen del teléfono
-        val cut = if (gainDb < 0) 10f.pow(gainDb / 20f) else 1f
+        val cut = if (total < 0) 10f.pow(total / 20f) else 1f
         p.volume = pageVolume * cut
         enhancer?.let { e ->
             runCatching {
                 // Una vez prendido no se apaga (prender/apagar el realce con música sonando se oía
                 // como un corte cortito): sin realce queda en 0
-                if (gainDb > 0.2f) {
-                    e.setTargetGain((gainDb * 100).toInt())
+                if (total > 0.2f) {
+                    e.setTargetGain((total * 100).toInt())
                     if (!e.enabled) e.setEnabled(true)
                 } else if (e.enabled) e.setTargetGain(0)
             }
