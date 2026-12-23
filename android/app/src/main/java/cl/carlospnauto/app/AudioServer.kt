@@ -349,6 +349,14 @@ object AudioServer {
                 cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "text/plain", e.message ?: "error"))
             }
         }
+        // Canción de un disco o artista cuyo video aún no se buscó: /p/<artista, título y duración>.
+        // El teléfono la busca él mismo (antes esperaba a la página, que con la app en segundo plano
+        // está dormida: la música quedaba en silencio hasta volver a la app)
+        Regex("^/p/([A-Za-z0-9_-]{4,1200})$").find(path)?.let { pm ->
+            val vid = pendingVideo(pm.groupValues[1])
+                ?: return cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "sin video"))
+            return handle(session, "/yt/$vid")
+        }
         val m = Regex("^/yt/([A-Za-z0-9_-]{11})$").find(path)
             ?: return cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "no"))
         val id = m.groupValues[1]
@@ -363,6 +371,48 @@ object AudioServer {
             Log.w(TAG, "Sin audio para $id: ${e.message}")
             cors(NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "text/plain", e.message ?: "error"))
         }
+    }
+
+    // ===== Canciones pendientes (/p/…): su video de YouTube se busca aquí =====
+    private val pendingIds = ConcurrentHashMap<String, String>()
+    private val pendingRe = Regex("/p/([A-Za-z0-9_-]{4,1200})$")
+    private val ytRe = Regex("^[A-Za-z0-9_-]{11}$")
+
+    /** El video que le tocó a esta canción pendiente (lo busca la web de la app, como la página) */
+    private fun pendingVideo(key: String): String? {
+        pendingIds[key]?.let { return it }
+        val o = runCatching {
+            org.json.JSONObject(String(android.util.Base64.decode(key, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)))
+        }.getOrNull() ?: return null
+        val title = o.optString("t").take(200)
+        if (title.isEmpty()) return null
+        val url = android.net.Uri.parse(BuildConfig.WEB_URL + "/api/catalog/resolve").buildUpon()
+            .appendQueryParameter("artist", o.optString("a").take(120))
+            .appendQueryParameter("title", title)
+            .appendQueryParameter("d", o.optInt("d", 0).toString())
+            .build().toString()
+        // (dos intentos: la búsqueda tarda unos segundos y con señal débil puede fallar una vez)
+        for (i in 0 until 2) {
+            val id = runCatching {
+                OkDownloader.instance.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+                    if (r.code == 404) return null
+                    if (!r.isSuccessful) null else org.json.JSONObject(r.body?.string().orEmpty()).optString("id").takeIf { ytRe.matches(it) }
+                }
+            }.getOrNull()
+            if (id != null) {
+                pendingIds[key] = id
+                Log.i(TAG, "Canción pendiente: video $id")
+                return id
+            }
+        }
+        return null
+    }
+
+    /** Dirección /yt/ID de una /p/… ya buscada (si no, null): para reconocer que es la misma canción */
+    fun resolvedSrc(src: String): String? {
+        val m = pendingRe.find(src.substringBefore('?')) ?: return null
+        val id = pendingIds[m.groupValues[1]] ?: return null
+        return src.substringBefore('?').replaceRange(m.range, "/yt/$id")
     }
 
     /** El archivo que recibía el reproductor cambió o quedó bloqueado: el teléfono debe recargar desde 0 */

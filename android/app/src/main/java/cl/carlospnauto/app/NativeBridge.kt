@@ -242,6 +242,10 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface
     fun saveBackup(json: String): Boolean = PhoneBackup.save(context, json)
 
+    /** El reproductor del teléfono sabe tocar canciones pendientes (/p/…: busca su video él mismo) */
+    @JavascriptInterface
+    fun npPending(): Boolean = true
+
     @JavascriptInterface
     fun phoneStorage(): Boolean = PhoneStorage.supported()
 

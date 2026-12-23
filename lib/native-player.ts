@@ -179,7 +179,13 @@ function srcFor(t: { id: string; audioUrl?: string; streamUrl?: string; descript
  * La canción de la lista que el teléfono dice que suena (por su id, o por su video de YouTube: las
  * de álbumes lo guardan aparte). Si está la actual, esa; si no, la primera después de la actual
  */
-function findTrack(queue: MusicVideo[], id: string, from: number): number {
+function findTrack(queue: MusicVideo[], id: string, from: number, src?: string): number {
+  // (una canción pendiente que la página ya buscó cambió de id: se reconoce por su video)
+  const yt = src?.match(/\/yt\/([A-Za-z0-9_-]{11})/)?.[1]
+  const k = findTrackId(queue, id, from)
+  return k < 0 && yt && yt !== id ? findTrackId(queue, yt, from) : k
+}
+function findTrackId(queue: MusicVideo[], id: string, from: number): number {
   if (!id) return -1
   const bare = id.replace(/^yta-/, '')
   const is = (t: MusicVideo | undefined) => !!t && (t.id === id || t.id.replace(/^yta-/, '') === bare || ytIdOf(t) === bare)
@@ -207,6 +213,25 @@ function metaOf(t: MusicVideo | undefined) {
 }
 
 // ===== Lista que sigue: el teléfono la deja cargada (sin silencio) y sigue solo si la página duerme =====
+/**
+ * Canción de un disco o artista cuyo video aún no se buscó: el teléfono la busca él mismo (/p/…).
+ * Antes ahí se cortaba la lista: con la app en segundo plano la canción terminaba y la música
+ * quedaba en silencio hasta volver a la app (la página dormida era la que tenía que buscarla)
+ */
+function pendingSrc(t: MusicVideo): string | null {
+  const p = t.pending
+  const n = np() as (NP & { npPending?: () => boolean }) | null
+  const b = base()
+  if (!p || !b || typeof n?.npPending !== 'function') return null
+  try {
+    const json = JSON.stringify({ a: p.artist.slice(0, 120), t: p.title.slice(0, 200), d: Math.round(p.duration || 0) })
+    const b64 = btoa(String.fromCharCode(...Array.from(new TextEncoder().encode(json))))
+    return `${b}/p/${b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`
+  } catch {
+    return null
+  }
+}
+
 let upTimer = 0
 function sendUpcoming() {
   const n = np()
@@ -215,8 +240,27 @@ function sendUpcoming() {
   const run = () => {
     const st = useMusicStore.getState()
     const items: unknown[] = []
-    for (const t of st.queue.slice(st.currentIndex + 1, st.currentIndex + 8)) {
-      const src = srcFor(t)
+    // Con la página dormida, ella sigue en la canción donde quedó y el teléfono ya avanzó solo: la
+    // lista se cuenta desde la que suena en el teléfono (antes, si la página cambiaba la cola
+    // dormida, p. ej. al encontrar el video de una canción de un disco, le mandaba la lista desde la
+    // vieja y el teléfono volvía a tocar canciones ya escuchadas)
+    let at = st.currentIndex
+    if (document.visibilityState === 'hidden') {
+      try {
+        const ps = JSON.parse(n.npState()) as State
+        const k = ps.src ? findTrack(st.queue, ps.id, st.currentIndex, ps.src) : -1
+        if (k > at) at = k
+      } catch {}
+    }
+    let next = st.queue.slice(at + 1, at + 8)
+    // Repetir todo: tras la última vuelve a la primera, las vueltas que haga falta (antes el
+    // teléfono terminaba la lista y, con la página dormida, quedaba en silencio)
+    if (st.repeatMode === 'all' && next.length < 7 && st.queue.length) {
+      next = []
+      for (let i = 1; i <= 7; i++) next.push(st.queue[(at + i) % st.queue.length])
+    }
+    for (const t of next) {
+      const src = srcFor(t) ?? pendingSrc(t)
       // Una que el teléfono no sabe sonar (radio en vivo, enlace externo): ahí se detiene
       if (!src) break
       items.push({ ...metaOf(t), src })
@@ -413,7 +457,13 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       // (soltarlo lo dejaba mudo con la notificación corriendo)
       if (document.visibilityState === 'hidden') return
       clearTimer = window.setTimeout(() => {
-        if (document.visibilityState !== 'hidden') toWeb('')
+        if (document.visibilityState === 'hidden') return
+        // Una canción pendiente que el teléfono ya está tocando (la buscó él con la app dormida):
+        // la página aún busca su video, pero no se suelta (sería cortarla)
+        const s = useMusicStore.getState()
+        const c = s.queue[s.currentIndex]
+        if (c?.pending && st && (st.id === c.id || /\/p\/[\w-]+$/.test(noQuery(st.src)))) return
+        toWeb('')
       }, 2000)
       return
     }
@@ -667,7 +717,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     lastPause = s0.pauseGen
     lastPlay = s0.playGen
     const store = useMusicStore.getState()
-    const k = findTrack(store.queue, s0.id, store.currentIndex)
+    const k = findTrack(store.queue, s0.id, store.currentIndex, s0.src)
     if (k >= 0 && k !== store.currentIndex) store.playIndex(k)
     if (!useMusicStore.getState().isPlaying) useMusicStore.getState().setIsPlaying(true)
   }
@@ -698,7 +748,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       lastItem = s.itemGen
       if (s.itemReason !== 'page' && s.id) {
         const cur = store.queue[store.currentIndex]
-        const k = findTrack(store.queue, s.id, store.currentIndex)
+        const k = findTrack(store.queue, s.id, store.currentIndex, s.src)
         if (cur && k >= 0 && k !== store.currentIndex) {
           fsrc = s.src
           readyFired = false

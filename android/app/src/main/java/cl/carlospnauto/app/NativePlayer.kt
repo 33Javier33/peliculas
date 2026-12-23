@@ -226,7 +226,7 @@ object NativePlayer {
         }
         val idx = p.currentMediaItemIndex
         // (misma dirección aunque cambie lo que va tras «?»: recargarla era un corte al despertar la página)
-        if (p.mediaItemCount > 0 && noQuery(uriAt(p, idx)) == noQuery(fixPort(src))) {
+        if (p.mediaItemCount > 0 && canon(uriAt(p, idx)) == canon(fixPort(src))) {
             // Ya es la que suena (p. ej. pasó sola a ella sin silencio): solo se actualizan sus datos
             if (m != null) cur = m
             if (p.playbackState != Player.STATE_IDLE && p.playerError == null) return@post
@@ -240,7 +240,7 @@ object NativePlayer {
             snap()
             return@post
         }
-        if (idx + 1 < p.mediaItemCount && noQuery(uriAt(p, idx + 1)) == noQuery(fixPort(src))) {
+        if (idx + 1 < p.mediaItemCount && canon(uriAt(p, idx + 1)) == canon(fixPort(src))) {
             // Ya estaba cargada a continuación: empieza al instante
             if (m != null) pendingMeta = m
             cmdItem = "page"
@@ -280,6 +280,8 @@ object NativePlayer {
         return src.replaceFirst(portRe, "http://127.0.0.1:$port/")
     }
     private fun noQuery(u: String) = u.substringBefore('?')
+    /** La misma canción aunque una dirección sea /p/… (pendiente, ya buscada) y la otra /yt/ID */
+    private fun canon(u: String): String = noQuery(AudioServer.resolvedSrc(u) ?: u)
 
     /**
      * Play (o siguiente, con [skip]) desde el widget, la notificación o los audífonos con la página
@@ -536,7 +538,7 @@ object NativePlayer {
             return
         }
         val src = want.optString("src")
-        if (after >= 1 && uriAt(p, idx + 1) == src) {
+        if (after >= 1 && (uriAt(p, idx + 1) == src || canon(uriAt(p, idx + 1)) == canon(src))) {
             if (after > 1) p.removeMediaItems(idx + 2, p.mediaItemCount)
         } else {
             if (after > 0) p.removeMediaItems(idx + 1, p.mediaItemCount)
@@ -569,7 +571,7 @@ object NativePlayer {
             val src = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
             // Pasó a la siguiente: la anterior queda en el historial y se carga la que viene
             cur?.let { history.add(it); if (history.size > 50) history.removeAt(0) }
-            val fromList = upcoming.firstOrNull()?.takeIf { it.optString("src") == src }
+            val fromList = upcoming.firstOrNull()?.takeIf { it.optString("src") == src || canon(it.optString("src")) == canon(src) }
             if (fromList != null) upcoming.removeAt(0)
             cur = pendingMeta ?: fromList ?: JSONObject().put("id", mediaItem?.mediaId.orEmpty())
             pendingMeta = null
@@ -589,7 +591,8 @@ object NativePlayer {
                 Player.STATE_ENDED -> "fin"
                 else -> "sin nada"
             }
-            ev("estado $name" + (if (exo?.playWhenReady == true) "" else " (pausa)"))
+            ev("estado $name" + (if (exo?.playWhenReady == true) "" else " (pausa)") +
+                (if (state == Player.STATE_ENDED && upcoming.isEmpty()) " sin siguiente en la lista" else ""))
             if (state == Player.STATE_READY) sSeeking = false
             if (state == Player.STATE_ENDED) endGen++
             snap()
@@ -812,7 +815,8 @@ object NativePlayer {
         val pos = p.currentPosition
         val wall = now - silPrevAt
         val playing = p.isPlaying && !isRadio()
-        if (playing && silPrevPos >= 0 && silPrevItem == itemGen && wall in 1..3000) {
+        // (los primeros 1,5 s de cada canción no cuentan: ahí la salida de sonido recién arranca)
+        if (playing && silPrevPos >= 1500 && silPrevItem == itemGen && wall in 1..3000) {
             val got = pos - silPrevPos
             if (got < 0 || got > wall * 3) silMs = 0L // (un salto)
             else if (got < wall / 4) silMs += wall
@@ -850,7 +854,8 @@ object NativePlayer {
         if (sPlaying && !sSeeking) pos += ((now - sAt) * sSpeed).toLong()
         if (sDur > 0) pos = pos.coerceAtMost(sDur)
         return JSONObject()
-            .put("src", sSrc).put("id", sId)
+            // (una pendiente ya buscada se informa con su /yt/ID: la página la reconoce así)
+            .put("src", AudioServer.resolvedSrc(sSrc) ?: sSrc).put("id", sId)
             .put("pos", pos).put("dur", sDur).put("buf", sBuf)
             .put("pw", sPlayWhen).put("playing", sPlaying).put("state", sState).put("seeking", sSeeking)
             .put("itemGen", itemGen).put("itemReason", itemReason)
