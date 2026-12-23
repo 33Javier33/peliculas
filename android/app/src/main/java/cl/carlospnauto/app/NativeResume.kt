@@ -302,6 +302,7 @@ object NativeResume {
         val ms = position()
         val wasPlaying = playing
         handingOver = true
+        NativePlayer.ev("traspaso del reproductor de la notificación a la página")
         val since = System.currentTimeMillis()
         tryHandOver(id, ms, wasPlaying, since, 0)
     }
@@ -365,6 +366,7 @@ object NativeResume {
     /** La página ya suena (en silencio): toma el segundo en que va este reproductor, que se apaga */
     fun takeOver(): Long {
         if (!active) return -1L
+        NativePlayer.ev("la página tomó la canción")
         val p = position()
         main.post { stop() }
         return p

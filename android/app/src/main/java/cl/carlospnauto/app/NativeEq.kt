@@ -214,7 +214,7 @@ object NativeEq {
                 false, 0,
                 true, // limitador
             ).build()
-        ).also { dp = it }
+        ).also { dp = it; NativePlayer.ev("nivelador puesto") }
 
         // Margen: se baja la entrada lo que sube la banda más alta (nunca pasa del máximo)
         val bandGains = FloatArray(BANDS) { i ->
@@ -255,7 +255,7 @@ object NativeEq {
             eq?.setEnabled(false)
             return "ok"
         }
-        val e = eq ?: Equalizer(PRIORITY, session).also { eq = it }
+        val e = eq ?: Equalizer(PRIORITY, session).also { eq = it; NativePlayer.ev("ecualizador puesto") }
         val range = e.bandLevelRange
         val n = e.numberOfBands.toInt()
         val levels = DoubleArray(n) { b -> gainAt(e.getCenterFreq(b.toShort()) / 1000.0, gains) }
@@ -286,8 +286,20 @@ object NativeEq {
         wanted?.let { applyInternal(it) }
     }
 
+    /**
+     * Se cerró la pantalla de la app (Android la cierra en segundo plano para ahorrar memoria, o se
+     * quitó de recientes) con la música siguiendo en el reproductor del teléfono: el ecualizador va
+     * pegado a esa música y se queda. Antes se soltaba aquí y se volvía a poner al recargarse la
+     * página: cada uno se oía como un corte (rehace la salida de sonido) en plena canción
+     */
+    @Synchronized
+    fun activityGone() {
+        if (session == 0) release()
+    }
+
     @Synchronized
     fun release() {
+        if (dp != null || eq != null) NativePlayer.ev("ecualizador soltado")
         runCatching { dp?.release() }
         runCatching { eq?.release() }
         dp = null

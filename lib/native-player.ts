@@ -1,6 +1,7 @@
 'use client'
 
 import { getNative } from '@/lib/native'
+import { reportError } from '@/lib/usage'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import { ytIdOf } from '@/lib/pip'
 import type { MusicVideo } from '@/lib/youtube-music'
@@ -680,7 +681,10 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     if (!el.isConnected) return stop()
     // La página estuvo dormida (no corría): recién despierta
     const nowT = performance.now()
-    if (nowT - lastTickAt > 2000 && document.visibilityState === 'visible') wake()
+    if (nowT - lastTickAt > 2000 && document.visibilityState === 'visible') {
+      wake()
+      shownAt = nowT
+    }
     lastTickAt = nowT
     if (!phone) return
     const s = poll()
@@ -742,6 +746,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     }
     if (s.playing && !wasPlaying) fire('playing')
     if (!s.playing && wasPlaying && s.pw && s.state === 2) fire('waiting')
+    watchCut(s)
     wasPlaying = s.playing
 
     if (lastErr === 0) lastErr = s.errGen || -1
@@ -764,6 +769,26 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     }
     if (s.playing || performance.now() < seekingUntil + 300) fire('timeupdate')
   }
+  // Corte al volver a la app (sonaba y deja de sonar sin que nadie lo pause): se informa una vez,
+  // con el registro del teléfono, para ver en el panel la causa exacta
+  let shownAt = document.visibilityState === 'visible' ? performance.now() : 0
+  let cutAt = 0
+  let cutReported = false
+  const watchCut = (s: State) => {
+    if (cutReported || !shownAt || performance.now() - shownAt > 20000) return
+    if (!s.playing && wasPlaying && s.pw) cutAt = performance.now()
+    else if (s.playing && cutAt) {
+      const ms = performance.now() - cutAt
+      cutAt = 0
+      if (ms < 600) return
+      cutReported = true
+      let log = ''
+      try {
+        log = (n as unknown as { npEvents?: () => string }).npEvents?.() ?? ''
+      } catch {}
+      reportError('corte-al-volver', `Corte de ${(ms / 1000).toFixed(1)} s al volver a la app · ${log}`.slice(0, 500))
+    } else if (!s.pw) cutAt = 0
+  }
   let timer = window.setInterval(tick, 250)
   // El teléfono la llama en cada cambio (y cada segundo con la app fuera de la vista): así la página
   // reacciona al momento aunque Android tenga frenados sus relojes
@@ -772,6 +797,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     // Al volver a la app: primero se pone al día con el teléfono (antes que el resto de la página)
     if (document.visibilityState === 'visible') {
       wake()
+      shownAt = performance.now()
       tick()
     }
   }

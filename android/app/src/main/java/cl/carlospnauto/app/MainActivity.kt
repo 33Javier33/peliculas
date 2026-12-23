@@ -137,6 +137,7 @@ class MainActivity : AppCompatActivity() {
             // El teléfono cerró el motor de la página para liberar memoria (pasa tras un rato sin
             // usarlo): la app se rearma sola en vez de quedar muerta (los botones no respondían)
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                NativePlayer.ev("Android cerró la página (memoria)")
                 runCatching { main.post { recreate() } }
                 return true
             }
@@ -372,6 +373,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        NativePlayer.ev("app escondida")
         shown = false
         shownNow = false
         if (isInPictureInPictureMode) web.evaluateJavascript("window.__cpnPip && window.__cpnPip(false)", null)
@@ -386,6 +388,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        NativePlayer.ev("app a la vista")
         shown = true
         shownNow = true
         shownAt = android.os.SystemClock.elapsedRealtime()
@@ -468,7 +471,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         audioCallback?.let { getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(it) }
         runCatching { unregisterReceiver(downloadDone) }
-        NativeEq.release()
+        NativePlayer.ev("pantalla de la app cerrada")
+        NativeEq.activityGone()
         if (current?.get() === this) current = null
         web.destroy()
         super.onDestroy()

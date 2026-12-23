@@ -36,6 +36,8 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface fun npSpeed(r: Double) { NativePlayer.setSpeed(r.toFloat()) }
     @JavascriptInterface fun npUpcoming(json: String) { NativePlayer.setUpcoming(json) }
     @JavascriptInterface fun npState(): String = NativePlayer.state()
+    /** Últimos sucesos del reproductor del teléfono (para informar un corte) */
+    @JavascriptInterface fun npEvents(): String = NativePlayer.events()
 
     /** Medición del arranque de una canción (JSON, o vacío si no se midió) */
     @JavascriptInterface

@@ -123,6 +123,22 @@ object NativePlayer {
     fun hasItem(): Boolean = inUse && sSrc.isNotEmpty()
     fun currentId(): String = sId
 
+    // ===== Registro de lo que le pasó al reproductor (los últimos sucesos) =====
+    // Si al volver a la app hay un corte, la página lo informa con este registro: así se ve la causa
+    // exacta en el panel (errores de la app) en vez de adivinarla
+    private val evs = ArrayDeque<Pair<Long, String>>()
+    fun ev(what: String) {
+        synchronized(evs) {
+            evs.addLast(SystemClock.elapsedRealtime() to what)
+            while (evs.size > 18) evs.removeFirst()
+        }
+    }
+    /** Los últimos sucesos, con cuántos segundos antes de ahora pasó cada uno */
+    fun events(): String {
+        val now = SystemClock.elapsedRealtime()
+        return synchronized(evs) { evs.joinToString("; ") { (t, w) -> "-%.1f %s".format(java.util.Locale.US, (now - t) / 1000.0, w) } }
+    }
+
     private fun ensure(): ExoPlayer {
         exo?.let { return it }
         val c = app ?: throw IllegalStateException("sin contexto")
@@ -208,6 +224,7 @@ object NativePlayer {
             // La misma canción con un error de red de por medio: se vuelve a cargar DESDE SU SEGUNDO
             // (antes partía de 0: la canción volvía al principio al abrir la app)
             val at = p.currentPosition
+            ev("la página recarga la misma canción (tenía error)")
             p.setMediaItem(item(src, id.ifEmpty { p.currentMediaItem?.mediaId.orEmpty() }), at)
             p.prepare()
             ensureNext()
@@ -221,6 +238,7 @@ object NativePlayer {
             p.seekToNextMediaItem()
             return@post
         }
+        ev("la página carga otra canción")
         cur = m ?: JSONObject().put("id", id)
         p.setMediaItem(item(src, id), 0L)
         p.prepare()
@@ -369,6 +387,7 @@ object NativePlayer {
             return@post
         }
         if (p.playWhenReady) {
+            ev("pausa ($reason)")
             cmdPause = reason
             p.playWhenReady = false
         }
@@ -394,6 +413,7 @@ object NativePlayer {
                 return@post
             }
         }
+        ev("salto de la página a ${ms / 1000}s (iba en ${p.currentPosition / 1000}s)")
         sSeeking = true
         p.seekTo(ms.coerceAtLeast(0L))
         sPos = ms
@@ -543,6 +563,13 @@ object NativePlayer {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            val name = when (state) {
+                Player.STATE_BUFFERING -> "cargando"
+                Player.STATE_READY -> "listo"
+                Player.STATE_ENDED -> "fin"
+                else -> "sin nada"
+            }
+            ev("estado $name" + (if (exo?.playWhenReady == true) "" else " (pausa)"))
             if (state == Player.STATE_READY) sSeeking = false
             if (state == Player.STATE_ENDED) endGen++
             snap()
@@ -570,6 +597,7 @@ object NativePlayer {
         }
 
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+            ev(if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) "vuelve el foco de audio" else "otra app tomó el audio ($reason)")
             val now = SystemClock.elapsedRealtime()
             if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
                 if (suppressedAt == 0L) suppressedAt = now
@@ -596,6 +624,7 @@ object NativePlayer {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Error: ${error.errorCodeName} ${error.message}")
+            ev("error ${error.errorCodeName}")
             // Se cortó la conexión con el audio de una canción: el teléfono la recarga solo desde el
             // mismo segundo, sin esperar a la página (lee el archivo desde el principio: sirve también
             // si YouTube cambió de versión el audio a mitad). Antes quedaba muda con la barra detenida
@@ -615,6 +644,7 @@ object NativePlayer {
                     main.postDelayed({
                         val q = exo ?: return@postDelayed
                         if (q.playerError == null || uriAt(q, q.currentMediaItemIndex) != u) return@postDelayed
+                        ev("recarga tras error")
                         q.setMediaItem(item(u, mid), at)
                         q.prepare()
                         // (la siguiente vuelve a quedar lista a continuación: paso sin silencio)
@@ -722,6 +752,7 @@ object NativePlayer {
                 if (stallTries < 3) {
                     stallTries++
                     Log.w(TAG, "Trabada cargando en segundo plano: se pide de nuevo desde $pos ms (intento $stallTries)")
+                    ev("trabada: se pide de nuevo")
                     stallSince = now
                     p.seekTo(pos)
                     snap()
@@ -913,6 +944,7 @@ object NativePlayer {
         if (now - refreshAt < 1500) return
         refreshAt = now
         Log.i(TAG, "Salida de sonido rehecha ($why)")
+        ev("salida rehecha: $why")
         val sid = p.audioSessionId
         runCatching { enhancer?.release() }
         enhancer = null
