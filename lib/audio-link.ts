@@ -66,7 +66,8 @@ const fileTitle = (u: string) => {
   }
 }
 
-const playable = (url: string) => (url.startsWith('https://') ? url : proxiedUrl(url))
+// (enlace que trajo un usuario: por el intermediario solo como audio o video)
+const playable = (url: string) => (url.startsWith('https://') ? url : proxiedUrl(url, { mediaOnly: true }))
 
 const toTrack = (url: string, title?: string): LinkTrack => ({ url, title: (title || '').trim() || fileTitle(url), playUrl: playable(url) })
 

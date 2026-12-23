@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const u = request.nextUrl.searchParams.get('u') || ''
   try {
     const url = await assertPublic(u)
-    return NextResponse.redirect(new URL(proxiedUrl(url.toString()), request.url), 302)
+    return NextResponse.redirect(new URL(proxiedUrl(url.toString(), { mediaOnly: true }), request.url), 302)
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 400 })
   }

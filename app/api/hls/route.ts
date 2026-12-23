@@ -19,6 +19,12 @@ const isSegment = (url: string) => /\.(ts|aac|m4s|mp4|m4a|m4v|mp3|vtt|webvtt|key
 // Audios (p. ej. de archive.org) que a veces llegan como "octet-stream": también se reenvían tal cual
 const isAudioFile = (url: string, contentType: string) => /^audio\//i.test(contentType) || /\/(download|serve)\//.test(url)
 
+// Tipos que el navegador nunca muestra como página: audio, video, listas y binario. Lo demás
+// (páginas, imágenes, documentos) no sale tal cual desde el dominio de la app: si no, se podía
+// usar para mostrar cualquier página bajo peliculas-neon.vercel.app
+const isMediaType = (ct: string) =>
+  !ct || /^(audio|video)\//i.test(ct) || /mpegurl|octet-stream|application\/(ogg|mp4|vnd\.apple)|dash\+xml|^text\/vtt/i.test(ct)
+
 function isPlaylist(url: string, contentType: string, head: string) {
   return /mpegurl/i.test(contentType) || /\.m3u8?(\?|$)/i.test(url) || head.startsWith('#EXTM3U')
 }
@@ -26,10 +32,13 @@ function isPlaylist(url: string, contentType: string, head: string) {
 export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams
   const url = p.get('u') || ''
-  const headers = { referrer: p.get('r') || undefined, userAgent: p.get('a') || undefined }
-  if (!/^https?:\/\//i.test(url) || !(await verify(url, headers, p.get('s') || ''))) {
-    return new Response('Firma no válida', { status: 403, headers: CORS })
-  }
+  const headers = { referrer: p.get('r') || undefined, userAgent: p.get('a') || undefined, mediaOnly: p.get('k') === 'm' || undefined }
+  const signed = /^https?:\/\//i.test(url) ? await verify(url, headers, p.get('s') || '') : null
+  if (!signed) return new Response('Firma no válida', { status: 403, headers: CORS })
+  // Enlace de un usuario (o firmado con la clave antigua): solo audio y video, y lo que salga
+  // de sus listas queda igual de limitado
+  const mediaOnly = !!headers.mediaOnly || signed === 'legacy'
+  const subHeaders = { referrer: headers.referrer, userAgent: headers.userAgent, mediaOnly: mediaOnly || undefined }
 
   let upstream: Response
   try {
@@ -56,6 +65,13 @@ export async function GET(req: NextRequest) {
 
   const contentType = upstream.headers.get('content-type') || ''
   const finalUrl = upstream.url || url
+  // (Un canal de TV que manda sus segmentos con otro tipo sigue sirviendo: se entregan como binario)
+  const safeType = (ct: string) => (isMediaType(ct) ? ct || 'video/mp2t' : 'application/octet-stream')
+  const looksText = /mpegurl|text|octet-stream/i.test(contentType)
+  if (mediaOnly && !isMediaType(contentType) && !(looksText && /^text\/plain/i.test(contentType))) {
+    upstream.body?.cancel().catch(() => {})
+    return new Response('Solo audio o video', { status: 415, headers: CORS })
+  }
 
   // ¿Lista de reproducción? Se reescribe; si no, se reenvía el segmento tal cual
   if (!isSegment(finalUrl) && !isAudioFile(finalUrl, contentType) && (/mpegurl|text|octet-stream/i.test(contentType) || /\.m3u8?(\?|$)/i.test(finalUrl))) {
@@ -68,7 +84,7 @@ export async function GET(req: NextRequest) {
       // (mucho menos tráfico por el servidor y más rápido; p. ej. Pluto TV)
       const direct = p.get('d') === '1'
       const isList = (u: string) => /\.m3u8?(\?|$)/i.test(u)
-      const via = async (u: string) => (direct ? `${await proxiedUrl(u, headers)}&d=1` : proxiedUrl(u, headers))
+      const via = async (u: string) => (direct ? `${await proxiedUrl(u, subHeaders)}&d=1` : proxiedUrl(u, subHeaders))
       const lines = await Promise.all(
         text.split(/\r?\n/).map(async (line) => {
           const t = line.trim()
@@ -88,11 +104,13 @@ export async function GET(req: NextRequest) {
         headers: { ...CORS, 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'public, max-age=1, s-maxage=2' },
       })
     }
-    return new Response(buffer, { headers: { ...CORS, 'Content-Type': contentType || 'video/mp2t', 'Cache-Control': SEGMENT_CACHE } })
+    // (texto que no es una lista: con un enlace de usuario no se entrega)
+    if (mediaOnly && !isMediaType(contentType)) return new Response('Solo audio o video', { status: 415, headers: CORS })
+    return new Response(buffer, { headers: { ...CORS, 'Content-Type': safeType(contentType), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': SEGMENT_CACHE } })
   }
 
   // Archivos (segmentos, audio): se reenvían con su rango para poder adelantar
-  const out: Record<string, string> = { ...CORS, 'Content-Type': contentType || 'video/mp2t', 'Cache-Control': SEGMENT_CACHE }
+  const out: Record<string, string> = { ...CORS, 'Content-Type': safeType(contentType), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': SEGMENT_CACHE }
   for (const h of ['content-length', 'content-range', 'accept-ranges']) {
     const v = upstream.headers.get(h)
     if (v) out[h] = v
