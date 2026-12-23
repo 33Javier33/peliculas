@@ -163,7 +163,16 @@ object NativePlayer {
                             .setReadTimeoutMs(30_000)
                             .setAllowCrossProtocolRedirects(true)
                     ))
-                ).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                ).setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy(6) {
+                    override fun getRetryDelayMsFor(loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                        val cause = loadErrorInfo.exception
+                        // 410 de AudioServer: el archivo cambió o fue bloqueado; no reintentar bytes del archivo viejo
+                        if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && cause.responseCode == 410) {
+                            return C.TIME_UNSET
+                        }
+                        return super.getRetryDelayMsFor(loadErrorInfo)
+                    }
+                })
             )
             .build()
         p.addListener(listener)

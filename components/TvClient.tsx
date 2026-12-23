@@ -7,6 +7,7 @@ import { Search, Tv, Loader2, AlertCircle, X, Heart, ChevronUp, ChevronDown, Max
 import CastButton, { useIsCasting, useCastStore } from '@/components/CastButton'
 import HlsQualityMenu, { levelFor, readQualityPref, type QualityPref } from '@/components/HlsQuality'
 import type { TvChannel } from '@/lib/live'
+import { plutoChannels } from '@/lib/pluto-rows'
 import { useMusicStore } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import { LiveHeader, CountrySelect, countryName } from '@/components/LiveTabs'
@@ -100,17 +101,19 @@ export default function TvClient() {
       setChannels(kept)
       setIsLoading(false)
     } else setIsLoading(true)
-    fetch(`/api/tv${list ? `?list=${list}` : ''}`)
-      .then(async (r) => ({ ok: r.ok, data: (await r.json()) as { channels: TvChannel[]; list?: string } }))
+    const query = list ? `?list=${list}${list === 'pluto' ? '&pk=1' : ''}` : ''
+    fetch(`/api/tv${query}`)
+      .then(async (r) => ({ ok: r.ok, data: (await r.json()) as { channels: TvChannel[]; list?: string; p?: string } }))
       .then(({ ok, data }) => {
         if (cancelled) return
         // El país detectado llega incluso si falla la lista, para poder elegir otro
         if (kind === 'national' && !country && data.list && /^[a-z]{2}$/.test(data.list)) setCountry(data.list.toUpperCase())
         if (!ok) throw new Error('lista no disponible')
-        setChannels(data.channels)
-        if (data.list && data.list !== 'pluto' && data.channels.length > 0) {
-          writeSession(listKey(data.list), data.channels)
-          keep(list || 'auto', data.channels)
+        const channels = plutoChannels(data)
+        setChannels(channels)
+        if (data.list && data.list !== 'pluto' && channels.length > 0) {
+          writeSession(listKey(data.list), channels)
+          keep(list || 'auto', channels)
         }
       })
       .catch(() => !cancelled && !kept && (setError(true), setChannels([])))

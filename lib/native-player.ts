@@ -791,7 +791,11 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       lastCutGen = cg
       if (changed && !cutReported && shownAt && performance.now() - shownAt < 20000) return report('Silencio sin pausa')
     }
-    if (cutReported || !shownAt || performance.now() - shownAt > 20000) return
+    if (cutReported || !shownAt) return
+    if (performance.now() - shownAt > 20000) {
+      cutAt = 0
+      return
+    }
     if (!s.playing && wasPlaying && s.pw) cutAt = performance.now()
     else if (s.playing && cutAt) {
       const ms = performance.now() - cutAt
