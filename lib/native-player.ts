@@ -4,6 +4,7 @@ import { getNative } from '@/lib/native'
 import { reportError } from '@/lib/usage'
 import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import { ytIdOf } from '@/lib/pip'
+import { castKind } from '@/lib/native-cast'
 import type { MusicVideo } from '@/lib/youtube-music'
 
 // ===== Reproductor del teléfono para toda la música (APK con NativePlayer) =====
@@ -414,6 +415,25 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   const wake = () => {
     wakeUntil = performance.now() + 6000
   }
+  /** Anota en el registro del teléfono (lo que se ve en «corte-al-volver») */
+  const note = (what: string) => {
+    try {
+      ;(n as NP & { npNote?: (t: string) => void }).npNote?.(what)
+    } catch {}
+  }
+  /**
+   * Pausa que no es de la persona: la canción sigue marcada «sonando» en la app (la pausa de la
+   * persona, el fin de la lista o el tope sin cuenta la marcan en pausa ANTES de pausar), nadie tocó
+   * la pantalla y el teléfono suena bien. Son órdenes viejas o internas de la página (al volver a la
+   * app pasaban justo después de los 6 s de protección: la música se cortaba y había que pelearla)
+   */
+  const strayPause = (where: string) => {
+    if (byUser() || !useMusicStore.getState().isPlaying || castKind() === 'music') return false
+    const s = poll()
+    if (!s || !s.pw || s.state !== 3) return false
+    note(`pausa de la página ignorada (${where}, sigue sonando)`)
+    return true
+  }
 
   const fire = (type: string) => el.dispatchEvent(new Event(type))
 
@@ -648,6 +668,10 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
         paused = true
         window.clearTimeout(loadPauseTimer)
         loadPauseTimer = window.setTimeout(() => {
+          if (paused && strayPause('recarga')) {
+            paused = false
+            return
+          }
           if (paused) {
             try {
               n.npPause()
@@ -694,6 +718,10 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       }
       // Recién vuelta a la app: una pausa que no pidió la persona no corta lo que suena
       if (was && performance.now() < wakeUntil && phoneInCharge()) {
+        tick()
+        return
+      }
+      if (was && strayPause('pausa')) {
         tick()
         return
       }
@@ -831,7 +859,11 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     try {
       log = (n as unknown as { npEvents?: () => string }).npEvents?.() ?? ''
     } catch {}
-    reportError('corte-al-volver', `${what} al volver a la app · ${log}`.slice(0, 500))
+    const head = `${what} al volver a la app · `
+    // (solo caben 500 letras: se dejan los eventos más recientes, que son los que explican el corte)
+    let ev = log.split('; ')
+    while (ev.length > 1 && head.length + ev.join('; ').length > 500) ev = ev.slice(1)
+    reportError('corte-al-volver', (head + ev.join('; ')).slice(0, 500))
   }
   const watchCut = (s: State) => {
     // (silencio sin pausa que cuenta el teléfono: salida de sonido detenida o volumen en 0)

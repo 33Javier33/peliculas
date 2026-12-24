@@ -26,6 +26,8 @@ class NativeBridge(private val context: Context) {
     @JavascriptInterface fun npSrc(src: String, id: String, meta: String?) { NativePlayer.setSrc(src, id, meta) }
     @JavascriptInterface fun npPlay() { NativePlayer.play() }
     @JavascriptInterface fun npPause() { NativePlayer.pause() }
+    /** La página anota algo en el registro de cortes (p. ej. una pausa suya que se ignoró) */
+    @JavascriptInterface fun npNote(what: String) { NativePlayer.ev(what.take(80)) }
     @JavascriptInterface fun npSeek(ms: Double) { NativePlayer.seek(ms.toLong()) }
     @JavascriptInterface fun npVolume(v: Double) { NativePlayer.setVolume(v.toFloat()) }
     // Radios en vivo por el teléfono (ver RadioRelay)

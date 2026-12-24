@@ -346,6 +346,7 @@ object NativePlayer {
         val p = exo ?: return@post
         if (p.mediaItemCount == 0) return@post
         if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+        if (!p.playWhenReady) ev("play ($reason" + (if (reason == "page") touchNote() else "") + ")")
         // Quedó con error (p. ej. la dirección de un puerto viejo): se vuelve a cargar desde su segundo
         if (p.playerError != null && p.mediaItemCount > 0) {
             val at = p.currentPosition
@@ -381,6 +382,12 @@ object NativePlayer {
         return p.playWhenReady && p.playbackState == Player.STATE_READY
     }
 
+    /** ¿La persona tocó la pantalla justo antes? (para el registro de cortes) */
+    private fun touchNote(): String {
+        val ago = SystemClock.elapsedRealtime() - MainActivity.touchAt
+        return if (ago < 2000) ", con toque" else ", sin toque"
+    }
+
     fun pause(reason: String = "page") = main.post {
         val p = exo ?: return@post
         if (reason == "page" && justOpened(p)) {
@@ -398,7 +405,7 @@ object NativePlayer {
             return@post
         }
         if (p.playWhenReady) {
-            ev("pausa ($reason)")
+            ev("pausa ($reason" + (if (reason == "page") touchNote() else "") + ")")
             cmdPause = reason
             p.playWhenReady = false
         }
