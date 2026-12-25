@@ -11,14 +11,18 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -137,6 +141,7 @@ class BrowserActivity : ComponentActivity() {
     private fun goBack() {
         when {
             panel.isVisible && panel.tag == MENU -> hidePanel()
+            panel.isVisible && panel.tag == EDIT -> showMenu()
             panel.isVisible -> finish()
             canGoBack -> session.goBack()
             else -> showHome()
@@ -314,7 +319,7 @@ class BrowserActivity : ComponentActivity() {
 
     private fun showMenu(): Unit = show(MENU) {
         text(title.ifBlank { host(url) }, 12f, DIM)
-        row(R.drawable.ic_search, "Buscar o escribir", primary = true) { ask() }
+        row(R.drawable.ic_search, "Buscar o escribir", primary = true) { showEdit() }
         if (canGoBack) row(R.drawable.ic_back, "Atrás") { hidePanel(); session.goBack() }
         if (canGoForward) row(R.drawable.ic_forward, "Adelante") { hidePanel(); session.goForward() }
         // Con la dirección guardada: sirve también desde el aviso de error
@@ -338,6 +343,49 @@ class BrowserActivity : ComponentActivity() {
         row(R.drawable.ic_close, "Salir") { finish() }
     }
 
+    /** La dirección de la página, lista para cambiarle algo o borrarla y escribir otra */
+    private fun showEdit() {
+        val field = EditText(this).apply {
+            setText(url)
+            setSelection(text.length)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = pill(SURFACE)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            // Varias líneas a la vista, pero Enter es «Ir»
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setHorizontallyScrolling(false)
+            maxLines = 3
+        }
+        fun go() {
+            val text = field.text.toString()
+            if (text.isNotBlank()) open(Pages.address(text))
+        }
+        field.setOnEditorActionListener { _, action, event ->
+            // Con teclado físico, Enter llega dos veces (al bajar y al subir la tecla)
+            val enter = action == EditorInfo.IME_ACTION_GO || event?.action == KeyEvent.ACTION_DOWN
+            if (enter) go()
+            enter
+        }
+        show(EDIT) {
+            text("Dirección", 12f, DIM)
+            addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            row(R.drawable.ic_forward, "Ir", primary = true) { go() }
+            row(R.drawable.ic_close, "Borrar todo") {
+                field.text.clear()
+                keyboard(field)
+            }
+            row(R.drawable.ic_search, "Dictar o escribir otra") { ask() }
+        }
+        keyboard(field)
+    }
+
+    private fun keyboard(field: EditText) {
+        field.requestFocus()
+        field.post { getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
     private fun show(kind: String, build: LinearLayout.() -> Unit) {
         val scroll = if (panel.isVisible && panel.tag == kind) panel.scrollY else 0
         // Márgenes para que la primera y la última fila no queden cortadas por el círculo
@@ -348,6 +396,7 @@ class BrowserActivity : ComponentActivity() {
             setPadding(side, dp(24), side, dp(48))
             build()
         }
+        hideKeyboard()
         panel.removeAllViews()
         panel.addView(list)
         panel.tag = kind
@@ -356,7 +405,11 @@ class BrowserActivity : ComponentActivity() {
         session.setActive(false)
     }
 
+    private fun hideKeyboard() =
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(panel.windowToken, 0)
+
     private fun hidePanel() {
+        hideKeyboard()
         panel.isVisible = false
         session.setActive(true)
     }
@@ -415,6 +468,7 @@ class BrowserActivity : ComponentActivity() {
         private const val INPUT = "texto"
         private const val HOME = "home"
         private const val MENU = "menu"
+        private const val EDIT = "edit"
         private const val PAGE_WIDTH = 320f
         private val SCHEMES = setOf("http", "https", "about", "data", "blob")
         private val TEXT_SIZES = linkedMapOf(1f to "normal", 1.25f to "grande", 1.5f to "muy grande", 0.85f to "pequeña")
