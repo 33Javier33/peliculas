@@ -5,7 +5,7 @@ import { useAccountStore } from '@/store/accountStore'
 import { useMusicStore } from '@/store/musicStore'
 import { usePlaylistStore } from '@/store/playlistStore'
 import { useEqStore } from '@/store/eqStore'
-import { snapshot, apply, merge, callAccount, BACKED_STORES, type Backup } from '@/lib/account-sync'
+import { snapshot, apply, merge, mergeNewer, callAccount, BACKED_STORES, type Backup } from '@/lib/account-sync'
 
 // Sincroniza la biblioteca con la cuenta (solo si se inició sesión). Va en el layout.
 const SAVE_DELAY = 4000
@@ -27,12 +27,22 @@ export default function AccountSync() {
     let dirty = false
     let stopped = false
 
-    const save = async () => {
+    const save = async (known?: number) => {
       clearTimeout(timer)
       if (!dirty || stopped) return
       dirty = false
       acc.setStatus('syncing')
-      const r = await callAccount<{ updatedAt?: number }>({ action: 'save', token, data: JSON.stringify(snapshot()) }).catch(() => null)
+      const send = (base: number) =>
+        callAccount<{ updatedAt?: number; data?: string }>({ action: 'save', token, data: JSON.stringify(snapshot()), base }).catch(() => null)
+      const since = known ?? useAccountStore.getState().syncedAt
+      let r = await send(since)
+      // Mientras tanto otro dispositivo guardó algo (p. ej. una canción desde PulsoLink): se juntan
+      for (let i = 0; i < 3 && r?.error === 'conflict' && r.data && !stopped; i++) {
+        applying = true
+        apply(mergeNewer(snapshot(), JSON.parse(r.data) as Backup, since))
+        applying = false
+        r = await send(r.updatedAt ?? 0)
+      }
       if (r?.ok && r.updatedAt) {
         useAccountStore.getState().setSyncedAt(r.updatedAt)
         acc.setStatus('idle')
@@ -46,7 +56,7 @@ export default function AccountSync() {
       if (applying) return
       dirty = true
       clearTimeout(timer)
-      timer = setTimeout(save, SAVE_DELAY)
+      timer = setTimeout(() => save(), SAVE_DELAY)
     }
 
     // Traer lo respaldado: al iniciar sesión se junta con lo del teléfono; después, si otro
@@ -65,7 +75,7 @@ export default function AccountSync() {
         apply(remote ? merge(snapshot(), remote) : snapshot())
         applying = false
         dirty = true
-        await save()
+        await save(r.updatedAt ?? 0)
       } else if (remote && (r.updatedAt ?? 0) > syncedAt && !dirty) {
         applying = true
         apply(remote)

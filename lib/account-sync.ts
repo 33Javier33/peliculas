@@ -109,6 +109,37 @@ export function merge(local: Backup, remote: Backup): Backup {
   }
 }
 
+/**
+ * Junta lo que otro dispositivo guardó después de `since` con lo de este teléfono, que también
+ * cambió. Lo antiguo que aquí ya no está se quitó a propósito: no vuelve.
+ */
+export function mergeNewer(local: Backup, remote: Backup, since: number): Backup {
+  // Margen por si el reloj del otro dispositivo no va igual
+  const from = since - 5 * 60_000
+  const add = <T>(mine: T[] = [], theirs: T[] = [], key: (x: T) => string, at: (x: T) => number): T[] =>
+    union(theirs.filter((x) => (at(x) || 0) > from && !mine.some((m) => key(m) === key(x))), mine, key)
+  const playlists = add(local.playlists, remote.playlists, (p) => p.id, (p) => p.createdAt).map((p) => {
+    const other = remote.playlists?.find((x) => x.id === p.id)
+    if (!other || other === p || other.updatedAt <= from) return p
+    if (p.updatedAt <= from) return other
+    return { ...p, tracks: union(p.tracks, other.tracks, (t) => t.id) }
+  })
+  const albums = add(local.links?.albums, remote.links?.albums, (a) => a.id, (a) => a.addedAt)
+  const albumTracks = new Set(albums.flatMap((a) => a.trackIds))
+  return {
+    ...local,
+    saved: add(local.saved, remote.saved, (t) => t.id, (t) => t.savedAt),
+    albums: add(local.albums, remote.albums, (a) => a.id, (a) => a.savedAt),
+    playlists,
+    links: { tracks: union(local.links?.tracks, (remote.links?.tracks ?? []).filter((t) => albumTracks.has(t.id)), (t) => t.id), albums },
+    follow: add(local.follow, remote.follow, (a) => String(a.id), (a) => a.followedAt),
+    videos: {
+      liked: add(local.videos?.liked, remote.videos?.liked, (v) => v.id, (v) => v.addedAt),
+      watchLater: add(local.videos?.watchLater, remote.videos?.watchLater, (v) => v.id, (v) => v.addedAt),
+    },
+  }
+}
+
 export async function callAccount<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T & { ok: boolean; error?: string }> {
   const r = await fetch('/api/cuenta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   return (await r.json().catch(() => ({ ok: false, error: 'Sin respuesta' }))) as T & { ok: boolean; error?: string }

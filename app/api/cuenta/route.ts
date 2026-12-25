@@ -24,6 +24,8 @@ type Body = {
   action: string
   token?: string
   data?: string
+  /** Fecha del respaldo que conocía quien guarda: si ya hay uno más nuevo, no se pisa */
+  base?: number
   device?: string
   name?: string
   app?: string
@@ -101,7 +103,17 @@ async function save(d: SupabaseClient, b: Body) {
   const email = await emailFor(d, b.token)
   if (!email) return json({ ok: false, error: 'session' })
   const updatedAt = Date.now()
-  const { error } = await d.from('cuenta_respaldos').upsert({ email, data: String(b.data ?? ''), updated_at: updatedAt })
+  const data = String(b.data ?? '')
+  // Otro dispositivo (o PulsoLink) guardó algo entremedio: se devuelve lo suyo para juntarlo
+  if (typeof b.base === 'number') {
+    const up = await d.from('cuenta_respaldos').update({ data, updated_at: updatedAt }).eq('email', email).eq('updated_at', b.base).select('email')
+    if (up.error) throw up.error
+    if (up.data.length) return json({ ok: true, updatedAt })
+    const now = await d.from('cuenta_respaldos').select('data, updated_at').eq('email', email).maybeSingle()
+    if (now.error) throw now.error
+    if (now.data?.data) return json({ ok: false, error: 'conflict', updatedAt: Number(now.data.updated_at), data: now.data.data })
+  }
+  const { error } = await d.from('cuenta_respaldos').upsert({ email, data, updated_at: updatedAt })
   if (error) throw error
   return json({ ok: true, updatedAt })
 }
