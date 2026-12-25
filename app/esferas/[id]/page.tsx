@@ -14,7 +14,7 @@ export function generateStaticParams() {
 
 export function generateMetadata({ params }: { params: { id: string } }): Metadata {
   const f = watchFaceById(params.id)
-  return f ? { title: `Esfera ${f.name}`, description: f.description } : {}
+  return f ? { title: f.app ? f.name : `Esfera ${f.name}`, description: f.description } : {}
 }
 
 // Página de una esfera: imágenes, descripción, qué se personaliza e instalar
@@ -56,7 +56,7 @@ export default function WatchFacePage({ params }: { params: { id: string } }) {
             <p className="flex items-center gap-2 text-white font-semibold text-sm">
               <Sparkles className="w-4 h-4 text-violet-300" /> Lo que puedes personalizar
             </p>
-            <p className="text-slate-500 text-xs mt-1">En el reloj: mantén presionada la esfera → Personalizar.</p>
+            {!f.app && <p className="text-slate-500 text-xs mt-1">En el reloj: mantén presionada la esfera → Personalizar.</p>}
             <ul className="mt-3 space-y-2">
               {d.customize.map((x) => (
                 <li key={x} className="flex gap-2 text-slate-300 text-sm">

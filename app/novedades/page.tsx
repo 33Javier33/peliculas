@@ -19,6 +19,16 @@ interface Stage {
 
 const STAGES: Stage[] = [
   {
+    date: '24 dic 2026',
+    title: 'PulsoLink en el reloj',
+    Icon: Watch,
+    color: 'from-sky-500 to-blue-600',
+    items: [
+      'PulsoLink, el navegador web, llega al reloj: está en la Tienda de esferas y se instala como una esfera más. Buscar con la voz o el teclado, mover la página con la corona o el bisel, favoritos, recientes, tamaño de letra y abrir la página en el teléfono',
+      'Instalar en el reloj: los archivos grandes ya no se dan por colgados mientras siguen avanzando',
+    ],
+  },
+  {
     date: '12 nov 2026',
     title: 'Reproductor de videos refinado y TV sincronizada',
     Icon: Clapperboard,

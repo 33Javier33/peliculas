@@ -25,6 +25,8 @@ object WatchInstall {
     @Volatile private var appCtx: Context? = null
 
     fun report(name: String, state: String, pct: Int = 0, msg: String = "") {
+        // Mientras avanza no está colgado (un APK grande, como PulsoLink, tarda más de 4 min por Bluetooth)
+        if (state == "download" || state == "send") busySince = System.currentTimeMillis()
         val o = JSONObject().put("name", name).put("state", state).put("pct", pct).put("msg", msg)
         MainActivity.toWeb("window.__cpnWatchInstall && window.__cpnWatchInstall(${o})")
         val node = askedBy
@@ -55,7 +57,7 @@ object WatchInstall {
         val app = c.applicationContext
         val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "")
         if (!url.startsWith("https://") || !safe.endsWith(".apk")) return report(name, "error", msg = "Archivo no válido")
-        // Un envío que se quedó colgado (más de 4 min) no bloquea los siguientes
+        // Un envío que se quedó colgado (más de 4 min sin avanzar) no bloquea los siguientes
         if (busy && System.currentTimeMillis() - busySince < 4 * 60_000) return report(safe, "error", msg = "Ya hay una instalación en curso")
         busy = true
         busySince = System.currentTimeMillis()
@@ -153,7 +155,7 @@ object WatchInstall {
                         o.write(buf, 0, n)
                         sent += n
                         val pct = (sent * 100 / total).toInt()
-                        if (pct / 5 != last / 5) { last = pct; report(safe, "send", pct) }
+                        if (pct != last) { last = pct; report(safe, "send", pct) }
                     }
                     o.flush()
                 }
@@ -185,7 +187,7 @@ object WatchInstall {
                 }
             }
             val pct = (i + 1) * 100 / count
-            if (pct / 5 != last / 5) { last = pct; report(safe, "send", pct) }
+            if (pct != last) { last = pct; report(safe, "send", pct) }
         }
     }
 

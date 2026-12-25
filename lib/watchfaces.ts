@@ -11,9 +11,21 @@ export interface WatchFace {
   features: string[]
   /** Fecha en que se agregó (AAAA-MM-DD): las de los últimos 14 días salen como «Nueva» */
   added: string
+  /** Es una app, no una esfera: no se pone ni se personaliza manteniendo presionada la pantalla */
+  app?: boolean
 }
 
 export const WATCH_FACES: WatchFace[] = [
+  {
+    id: 'pulsolink',
+    name: 'PulsoLink',
+    file: 'Esfera-Pulsolink.apk',
+    description:
+      'El navegador PulsoLink para el reloj: busca o escribe una dirección con la voz o el teclado, desplaza la página con la corona o el bisel, guarda favoritos y abre la página en el teléfono. Pesa unos 87 MB porque trae su propio motor web (los relojes con Wear OS no incluyen uno).',
+    features: ['Navegador web', 'Buscar por voz', 'Corona o bisel', 'Favoritos', 'Recientes', 'Tamaño de letra', 'Contra rastreadores', 'Abrir en el teléfono'],
+    added: '2026-12-24',
+    app: true,
+  },
   {
     id: 'hybrid',
     name: 'Pulso Hybrid',
@@ -266,6 +278,15 @@ const COMMON = [
 ]
 
 export const WATCH_FACE_DETAILS: Record<string, WatchFaceDetail> = {
+  pulsolink: {
+    gallery: 3,
+    long: 'PulsoLink es el navegador web para el reloj. Al abrirlo tienes «Buscar o escribir» (dictando o con el teclado del reloj), tus favoritos y las páginas recientes. La página ocupa toda la pantalla: se mueve con el dedo, la corona o el bisel, y se acerca con dos dedos. El botón de abajo abre el menú con atrás, adelante, recargar, inicio, guardar en favoritos, abrir en el teléfono y tamaño de letra. Bloquea rastreadores conocidos. Usa el motor de Firefox (GeckoView), porque los relojes con Wear OS no traen uno: por eso pesa unos 87 MB. Conviene instalarlo con el reloj cargando y cerca del teléfono, ya que el envío puede tardar varios minutos. Es la primera versión: las descargas de archivos y las pestañas todavía no están.',
+    customize: [
+      'Favoritos, que quedan en la pantalla de inicio',
+      'Tamaño de letra: pequeña, normal, grande o muy grande',
+      'Borrar las páginas recientes',
+    ],
+  },
   hybrid: {
     gallery: 4,
     long: 'Pulso Hybrid es un tercer sistema para el reloj, pensado para relojes con bisel o rueda como los TicWatch. Trae 6 esferas analógicas con hora digital: Cronógrafo clásico (subesferas de pulso y pasos y ventana digital), Aviador GMT (aguja 24 h naranja y hora UTC), Buceo 300M (olas azules y doble ventana con clima y batería), Esqueleto tourbillon (engranajes que giran y números romanos), Bauhaus minimalista (esfera clara y segundero rojo) y Táctico ana-digi (dos pantallas LCD y manecillas caladas). Mantén presionada la esfera para cambiarla. Desliza hacia arriba para el cajón de apps (cuadrícula o lista), que abre las apps del propio reloj: salud, ejercicio, teléfono, mensajes, alarma, temporizador, buscar teléfono y Play Store, además de PulsoMusic y PulsoMedia. Hacia abajo está el panel rápido de dos páginas; a la izquierda, las notificaciones reales (tócalas para abrirlas o bórralas todas), y a la derecha los mosaicos de salud, pulso, clima y música. El bisel o la rueda pasa entre esfera, notificaciones y mosaicos, y desplaza los menús. En Ajustes están los del sistema Pulso Hybrid y accesos directos a todos los menús del reloj: pantalla, sonido, conectividad, aplicaciones, ubicación, seguridad, accesibilidad, fecha y hora, idioma e información.',

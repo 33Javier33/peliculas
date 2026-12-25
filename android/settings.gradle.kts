@@ -11,6 +11,11 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven { url = uri("https://jitpack.io") }
+        // Motor web del navegador PulsoLink para el reloj (solo ese paquete sale de aquí)
+        exclusiveContent {
+            forRepository { maven { url = uri("https://maven.mozilla.org/maven2/") } }
+            filter { includeGroup("org.mozilla.geckoview") }
+        }
     }
 }
 rootProject.name = "CarlosPNauto"

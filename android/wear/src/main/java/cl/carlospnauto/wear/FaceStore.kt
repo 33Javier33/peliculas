@@ -105,7 +105,7 @@ object FaceStore {
         runCatching {
             val pm = c.packageManager
             val faces = pm.queryIntentServices(Intent("android.service.wallpaper.WallpaperService"), 0).map { it.serviceInfo.packageName }
-            for (pkg in (faces.filter { it.startsWith("cl.carlospnauto.esfera") } + listOf("cl.carlospnauto.app", "cl.carlospnauto.music")).distinct()) {
+            for (pkg in (faces.filter { it.startsWith("cl.carlospnauto.esfera") } + listOf("cl.carlospnauto.app", "cl.carlospnauto.music", "cl.carlospnauto.esfera.pulsolink")).distinct()) {
                 installedCode(c, pkg)?.let { o.put(pkg, it) }
             }
         }
