@@ -1035,6 +1035,8 @@ object NativePlayer {
         android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
     )
 
+    private var musicZero = false
+
     private fun watchSound(p: ExoPlayer) {
         val c = app ?: return
         val a = c.getSystemService(AudioManager::class.java) ?: return
@@ -1047,7 +1049,14 @@ object NativePlayer {
         // Terminó una llamada o un audio escuchado al oído (modo llamada) mientras la música sigue:
         // salida rehecha. (Una grabación sola no: el «Ok Google» y otras escuchas no tocan la música)
         val ended = lastMode != AudioManager.MODE_NORMAL && mode == AudioManager.MODE_NORMAL
+        if (mode != lastMode) ev(if (mode == AudioManager.MODE_NORMAL) "modo normal del sonido" else if (mode == AudioManager.MODE_IN_CALL) "modo llamada (en llamada)" else "modo llamada ($mode)")
         lastMode = mode
+        // (para el registro: con la música sonando, el volumen del teléfono en 0 también es «sin sonido»)
+        val zero = p.isPlaying && runCatching { a.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || a.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+        if (zero != musicZero) {
+            musicZero = zero
+            if (zero) ev("volumen del teléfono en 0")
+        }
         if (ended && p.playWhenReady && !suppressed) {
             main.postDelayed({ exo?.let { if (it.playWhenReady && it.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) refreshOutput("terminó grabación o llamada") } }, 600)
         }
