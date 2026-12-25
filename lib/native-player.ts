@@ -447,9 +447,34 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     return st
   }
 
+  /**
+   * Volumen que de verdad recibe el teléfono. La página a veces deja SU reproductor en silencio a
+   * propósito (traspaso del sonido entre teléfono y página, o mientras «suena» el video): con el
+   * reproductor del teléfono ese reproductor ES el teléfono, y si el traspaso no terminaba o el
+   * video no tenía sonido, la canción corría sin oírse nada con la app a la vista. Ahora el
+   * teléfono solo queda en silencio si la persona lo silenció (o bajó el volumen a 0), o si hay otro
+   * video sonando de verdad en la página
+   */
+  let sentVol = -1
+  let askedSilence = false
+  const effVolume = () => {
+    const want = muted ? 0 : volume
+    if (want > 0.001) return want
+    const ms = useMusicStore.getState()
+    if (ms.isMuted || ms.volume <= 0.001) return 0
+    const other = Array.from(document.querySelectorAll('video, audio')).some(
+      (v) => v !== el && !(v as HTMLMediaElement).paused && !(v as HTMLMediaElement).muted && (v as HTMLMediaElement).volume > 0 && (v as HTMLMediaElement).readyState >= 3
+    )
+    return other ? 0 : ms.volume
+  }
   const sendVolume = () => {
+    const v = effVolume()
+    const asked = muted || volume <= 0.001
+    if (v > 0 && asked && !askedSilence) note('silencio de la página ignorado (nadie más suena)')
+    askedSilence = asked
+    sentVol = v
     try {
-      n.npVolume(muted ? 0 : volume)
+      n.npVolume(v)
     } catch {}
   }
 
@@ -768,6 +793,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     const s = poll()
     if (!s) return
     const store = useMusicStore.getState()
+    // (lo que puede cambiar sin aviso: el video de la página dejó de sonar, la persona quitó el silencio)
+    if (s.pw && effVolume() !== sentVol) sendVolume()
 
     // Pasó a otra canción por su cuenta (terminó la anterior sin silencio, o los botones del
     // teléfono con la página dormida)
