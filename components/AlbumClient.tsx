@@ -65,7 +65,27 @@ export default function AlbumClient({ album }: { album: CatalogAlbumDetail }) {
     [album]
   )
   const [resolved, setResolved] = useState<MusicVideo[] | null>(null)
-  const playable = resolved ?? (pendingTracks.length ? pendingTracks : null)
+  // Una por cada canción del disco, en su orden: la que ya tiene su video, o la pendiente (busca su
+  // video justo antes de sonar). Antes la lista «ya lista» reemplazaba a todas, pero trae solo las
+  // que encontraron video: las filas quedaban corridas (dos marcadas como sonando y al tocar una
+  // sonaba otra)
+  const playable = useMemo<MusicVideo[] | null>(() => {
+    if (!pendingTracks.length) return resolved?.length ? resolved : null
+    if (!resolved?.length) return pendingTracks
+    const used = new Set<number>()
+    return pendingTracks.map((p, i) => {
+      const want = normalize(album.trackList[i]?.title ?? '')
+      const k = want ? resolved.findIndex((r, j) => !used.has(j) && normalize(r.title).endsWith(want)) : -1
+      if (k < 0) return p
+      used.add(k)
+      return resolved[k]
+    })
+  }, [resolved, pendingTracks, album])
+  /** La canción de esa fila con su video ya encontrado (si no, undefined) */
+  const found = (idx: number) => {
+    const v = idx >= 0 ? playable?.[idx] : undefined
+    return v && !v.pending ? v : undefined
+  }
   const status = (playable ? 'ready' : 'error') as 'loading' | 'ready' | 'error'
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -125,7 +145,8 @@ export default function AlbumClient({ album }: { album: CatalogAlbumDetail }) {
   const albumKey = `deezer-${album.id}`
   const allSaved = useMusicStore((s) => s.savedAlbums.some((a) => a.id === albumKey))
   const saveAlbum = () => {
-    const tracks = resolved?.length ? resolved : playable
+    // (todas las del disco: antes solo las que ya tenían video, y el disco quedaba incompleto)
+    const tracks = playable
     if (!tracks?.length) return
     useMusicStore.getState().toggleAlbum({ id: albumKey, title: album.title, artist: album.artist.name, cover: album.cover, tracks })
   }
@@ -230,7 +251,7 @@ export default function AlbumClient({ album }: { album: CatalogAlbumDetail }) {
           {album.trackList.map((t) => {
             const idx = indexOf(t.title, t.position)
             const isCurrent = isAlbumPlaying && idx >= 0 && playable?.[idx]?.title === current?.title
-            const ytId = idx >= 0 ? resolved?.[idx]?.id : undefined
+            const ytId = found(idx)?.id
             const isDownloaded = (!!ytId && !!offlineItems[`/api/stream?id=${ytId}`]) || downloadedTitles.has(normalize(t.title))
             return (
               <li key={t.id} className="flex items-center">
@@ -265,12 +286,12 @@ export default function AlbumClient({ album }: { album: CatalogAlbumDetail }) {
                 </button>
                 {/* Agregar esta canción a la cola */}
                 {(() => {
-                  const video = idx >= 0 ? resolved?.[idx] ?? playable?.[idx] : undefined
+                  const video = idx >= 0 ? playable?.[idx] : undefined
                   return video ? <QueueMenu tracks={[video]} label={`Agregar ${t.title} a la cola`} className="shrink-0 [&>button]:border-0" /> : null
                 })()}
                 {/* ♥ de la canción: Me gusta (solo esta canción, no el álbum) */}
                 {(() => {
-                  const video = idx >= 0 ? resolved?.[idx] : undefined
+                  const video = found(idx)
                   const liked = !!video && savedIds.has(video.id)
                   return (
                     <button
