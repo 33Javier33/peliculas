@@ -120,9 +120,10 @@ export default function CineClientPage({
       setError(null)
       setSubmittedQuery(trimmed)
       lastSearchedRef.current = trimmed
-      // La búsqueda queda en la dirección (/cine?q=…): al volver atrás se recupera
+      // La búsqueda queda en la dirección (/peliculas?tab=cine&q=…): al volver atrás se recupera.
+      // (Antes iba a /cine, que redirige: la página se armaba dos veces y React daba el error #419)
       if (new URLSearchParams(window.location.search).get('q') !== trimmed) {
-        router.replace(`/cine?q=${encodeURIComponent(trimmed)}`, { scroll: false })
+        router.replace(`/peliculas?tab=cine&q=${encodeURIComponent(trimmed)}`, { scroll: false })
       }
 
       // Resultados ya vistos en esta sesión (por idioma): al instante, sin gastar cuota
@@ -278,7 +279,7 @@ export default function CineClientPage({
 
   const handleClearSearch = useCallback(() => {
     lastSearchedRef.current = ''
-    router.replace('/cine', { scroll: false })
+    router.replace('/peliculas?tab=cine', { scroll: false })
     setQuery('')
     setSubmittedQuery('')
     setIsSearchMode(false)

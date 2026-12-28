@@ -11,7 +11,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ['/radio', 0.9, 'daily'],
     ['/tv', 0.8, 'daily'],
     ['/peliculas', 0.8, 'weekly'],
-    ['/cine', 0.7, 'daily'],
     ['/music/library', 0.5, 'monthly'],
     ['/app-android', 0.8, 'weekly'],
     ['/app-iphone', 0.6, 'monthly'],

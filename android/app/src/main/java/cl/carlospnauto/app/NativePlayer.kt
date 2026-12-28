@@ -188,6 +188,7 @@ object NativePlayer {
         // El ecualizador va pegado a la música de este reproductor (no al sonido general): queda
         // puesto en pausa y no se vuelve a enchufar al dar play (eso se oía como una pausa cortita)
         runCatching { NativeEq.useSession(p.audioSessionId, c) }
+        runCatching { watchDevices(c) }
         main.removeCallbacks(ticker)
         main.post(ticker)
         return p
@@ -611,6 +612,7 @@ object NativePlayer {
             if (quiet) return
             if (!playWhenReady) {
                 pauseGen++
+                val byCmd = cmdPause != null
                 pauseReason = cmdPause ?: when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "focus"
                     Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "noisy"
@@ -618,11 +620,21 @@ object NativePlayer {
                     else -> "other"
                 }
                 cmdPause = null
+                // Las pausas que hace Android solo (antes no quedaban en el registro de cortes)
+                if (!byCmd) ev(when (pauseReason) {
+                    "focus" -> "pausa: otra app tomó el sonido" + otherSoundNote()
+                    "noisy" -> "pausa: se desconectaron los audífonos o el parlante"
+                    "end" -> "pausa: terminó la canción"
+                    else -> if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) "pausa: botón de audífonos, reloj o auto"
+                    else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE) "pausa: desde otro aparato" else "pausa de Android ($reason)"
+                })
+                resume.paused(pauseReason, byCmd, MainActivity.isShown(), headsetOut(), SystemClock.elapsedRealtime())
                 NativeEq.playPaused()
                 report()
                 snap()
                 pokePage(true)
             }
+            if (playWhenReady) resume.played()
             snap()
         }
 
@@ -646,10 +658,13 @@ object NativePlayer {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
+            // (al arrancar o seguir tras una pausa la salida de sonido tarda ~1 s: no es un corte)
+            if (isPlaying) silGraceUntil = SystemClock.elapsedRealtime() + 2000
             snap()
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            silGraceUntil = SystemClock.elapsedRealtime() + 2000
             snap()
         }
 
@@ -816,14 +831,16 @@ object NativePlayer {
     private var silPrevPos = -1L
     private var silPrevItem = -1
     private var silMs = 0L
+    @Volatile private var silGraceUntil = 0L
     private var mutedAt = 0L
     private fun watchSilence(p: ExoPlayer) {
         val now = SystemClock.elapsedRealtime()
         val pos = p.currentPosition
         val wall = now - silPrevAt
         val playing = p.isPlaying && !isRadio()
-        // (los primeros 1,5 s de cada canción no cuentan: ahí la salida de sonido recién arranca)
-        if (playing && silPrevPos >= 1500 && silPrevItem == itemGen && wall in 1..3000) {
+        // (los primeros 1,5 s de cada canción, y los 2 s tras un play o un salto, no cuentan: ahí la
+        // salida de sonido recién arranca)
+        if (playing && silPrevPos >= 1500 && silPrevItem == itemGen && wall in 1..3000 && now >= silGraceUntil) {
             val got = pos - silPrevPos
             if (got < 0 || got > wall * 3) silMs = 0L // (un salto)
             else if (got < wall / 4) silMs += wall
@@ -991,6 +1008,73 @@ object NativePlayer {
     /** Hasta cuándo un play rehace la salida (otra app usó el sonido o el micrófono hace poco) */
     private var suspectUntil = 0L
     private var suppressedAt = 0L
+    // ===== La música vuelve sola tras una pausa de Android (reglas en AutoResume.kt) =====
+    private val resume = AutoResume()
+    private var devCb: android.media.AudioDeviceCallback? = null
+
+    private fun otherSoundNote(): String {
+        val a = app?.getSystemService(AudioManager::class.java) ?: return ""
+        val u = runCatching { a.activePlaybackConfigurations.map { it.audioAttributes.usage }.distinct() }.getOrDefault(emptyList())
+        val what = u.mapNotNull {
+            when (it) {
+                android.media.AudioAttributes.USAGE_MEDIA -> "video o música"
+                android.media.AudioAttributes.USAGE_GAME -> "juego"
+                android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION -> "llamada"
+                android.media.AudioAttributes.USAGE_ASSISTANT -> "asistente"
+                android.media.AudioAttributes.USAGE_ALARM -> "alarma"
+                android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE -> "timbre"
+                else -> null
+            }
+        }
+        return if (what.isEmpty()) "" else " (${what.joinToString(", ")})"
+    }
+
+    /** ¿Hay audífonos (con cable, USB o Bluetooth) conectados como salida de sonido? */
+    private fun headsetOut(): Boolean {
+        val a = app?.getSystemService(AudioManager::class.java) ?: return false
+        return runCatching {
+            a.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    (android.os.Build.VERSION.SDK_INT >= 31 && it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Aviso de Android al conectar o desconectar audífonos (llega aunque el teléfono esté dormido) */
+    private fun watchDevices(c: Context) {
+        if (devCb != null) return
+        val a = c.getSystemService(AudioManager::class.java) ?: return
+        val cb = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) {
+                // (la salida Bluetooth tarda un poco en quedar lista para sonar)
+                if (resume.noisyAt > 0L) main.postDelayed({ exo?.let { p -> runCatching { checkResume(p, a) } } }, 1500)
+            }
+
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) {
+                resume.deviceRemoved(headsetOut())
+            }
+        }
+        runCatching { a.registerAudioDeviceCallback(cb, main) }.onSuccess { devCb = cb }
+    }
+
+    private fun checkResume(p: ExoPlayer, a: AudioManager) {
+        if (!inUse) return
+        val now = SystemClock.elapsedRealtime()
+        if (resume.focusLostAt == 0L && resume.noisyAt == 0L) return
+        val configs = runCatching { a.activePlaybackConfigurations.map { it.audioAttributes.usage } }.getOrNull()
+        // (si Android no deja ver quién suena, se toma como ocupado: no se retoma a ciegas)
+        val other = configs == null || a.isMusicActive ||
+            configs.any { it == android.media.AudioAttributes.USAGE_MEDIA || it == android.media.AudioAttributes.USAGE_GAME }
+        val busy = a.mode != AudioManager.MODE_NORMAL || a.activeRecordingConfigurations.isNotEmpty() ||
+            configs?.any { it in busyUsages } == true
+        val r = resume.check(now, p.playWhenReady, p.mediaItemCount > 0, other, busy, resume.noisyAt > 0L && headsetOut()) ?: return
+        ev(r.why)
+        if (r.play) play("sola")
+    }
+
     private var lastMode = AudioManager.MODE_NORMAL
     private var stuckSince = 0L
     private var reclaimAt = 0L
@@ -1045,6 +1129,7 @@ object NativePlayer {
         val rec = a.activeRecordingConfigurations.isNotEmpty()
         val suppressed = p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
         if (mode != AudioManager.MODE_NORMAL || rec || suppressed) suspectUntil = now + SUSPECT_MS
+        runCatching { checkResume(p, a) }
 
         // Terminó una llamada o un audio escuchado al oído (modo llamada) mientras la música sigue:
         // salida rehecha. (Una grabación sola no: el «Ok Google» y otras escuchas no tocan la música)

@@ -29,6 +29,20 @@ const nextConfig = {
       },
     ]
   },
+  // /cine (dirección vieja, enlaces guardados y buscadores) se redirige antes de armar la página.
+  // Hacerlo dentro de la página, con su pantalla de carga ya enviada, daba el error #419 de React.
+  // La búsqueda (?q=) pasa sola a la dirección nueva
+  async redirects() {
+    return [
+      {
+        source: '/cine',
+        has: [{ type: 'header', key: 'user-agent', value: '.*CPNFlavor/music.*' }],
+        destination: '/music/videos',
+        permanent: false,
+      },
+      { source: '/cine', destination: '/peliculas?tab=cine', permanent: false },
+    ]
+  },
   // Enlaces que abren la app de Android (App Links): Android lo pide en esta dirección exacta
   async rewrites() {
     return [{ source: '/.well-known/assetlinks.json', destination: '/api/assetlinks' }]

@@ -322,7 +322,7 @@ export default function MusicSearchClient({ initialVideos }: MusicSearchClientPr
           <span className={`${chip} bg-violet-300 text-violet-950`}>
             <Music2 className="w-3.5 h-3.5" /> Música
           </span>
-          <Link href={musicApp ? '/music/videos' : '/cine'} className={chipIdle}>
+          <Link href={musicApp ? '/music/videos' : '/peliculas?tab=cine'} className={chipIdle}>
             <TvMinimalPlay className="w-3.5 h-3.5 text-violet-300" /> Videos
           </Link>
           <Link href="/music/explorar" className={chipIdle}>

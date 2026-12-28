@@ -713,6 +713,19 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     value() {
       if (!phone) return origPlay.call(el)
       window.clearTimeout(loadPauseTimer)
+      // El teléfono quedó en pausa por la persona (notificación, botón de los audífonos) o porque se
+      // desconectaron los audífonos, y la página aún no se enteraba (dormida, o recién vuelta a la
+      // app): su play automático es viejo y ponía la música por el parlante al abrir la app. Un
+      // toque en la pantalla sí cuenta. (Si fue otra app la que tomó el sonido, sí se retoma)
+      if (!byUser()) {
+        const s1 = poll()
+        const r = s1?.pauseReason
+        if (s1 && !s1.pw && s1.pauseGen > 0 && r !== 'page' && r !== 'end' && r !== 'focus' && (s1.pauseGen !== lastPause || performance.now() < wakeUntil)) {
+          note(`play de la página ignorado (pausa: ${r})`)
+          tick()
+          return Promise.resolve()
+        }
+      }
       const was = paused
       paused = false
       sendVolume()
