@@ -107,6 +107,24 @@ private val DASHES = Choice(
         "Blanco" to Color.rgb(232, 232, 232),
     ),
 )
+// Aros del borde: con ellos (como la foto) o sin ellos, para que la esfera llegue hasta la orilla
+private val RINGS = Choice("aros", "Aros del borde", listOf("Con aros" to 0, "Sin aros (esfera completa)" to 1))
+// Fondo con diseño (se ve en las partes negras de la esfera, alrededor del nombre y de la marca)
+private val BACK = Choice(
+    "fondo", "Fondo",
+    listOf(
+        "Negro liso" to 0, "Fibra de carbono" to 1, "Panal (hexágonos)" to 2, "Circuito" to 3,
+        "Ondas" to 4, "Rejilla técnica" to 5, "Rayos de sol" to 6, "Degradado del aro" to 7,
+    ),
+)
+// Fondo de la cajita del número del día (el número cambia a negro o blanco para que contraste)
+private val DAYBOX = Choice(
+    "fondo_dia", "Fondo del día",
+    listOf(
+        "Negro" to Color.rgb(8, 8, 9), "Color de las líneas" to 0, "Azul" to Color.rgb(30, 90, 220), "Rojo" to Color.rgb(200, 36, 36),
+        "Verde" to Color.rgb(32, 150, 70), "Violeta" to Color.rgb(110, 60, 200), "Ámbar" to Color.rgb(242, 172, 36), "Blanco" to Color.rgb(236, 236, 236),
+    ),
+)
 private val UNDER = Choice("bajo_segundos", "Texto bajo los segundos", listOf("ALARM CHRONOGRAPH" to 0, "Próxima alarma" to 1))
 private val TOPLINE = Choice("linea", "Línea de arriba en la pantalla", listOf("Pasos y meta" to 0, "Próximo evento" to 1))
 private val GOAL = Choice("meta", "Meta de pasos", listOf("6.000" to 6000, "8.000" to 8000, "10.000" to 10000, "12.000" to 12000, "15.000" to 15000))
@@ -121,7 +139,7 @@ object Config : FaceConfig {
         Spot(0f, 0.72f, Action.MEDIA, "Marca de abajo", hit = 0.09f),
         Spot(0.40f, 0.447f, Action.ALARMS, "Alarma (bajo los segundos)", hit = 0.09f),
     )
-    override val choices = listOf(SCREEN, RING, LINES, DASHES, UNDER, TOPLINE, GOAL, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
+    override val choices = listOf(SCREEN, RINGS, RING, BACK, LINES, DASHES, DAYBOX, UNDER, TOPLINE, GOAL, AMB, PhoneNow.CHOICE, TimeStyle.CHOICE)
     override val heartRate = true
 }
 
@@ -343,12 +361,15 @@ class ElectroRenderer(
         val lcd = lcdRect(bounds)
 
         if (!simple) {
-            // ===== Esfera negra =====
+            // ===== Esfera negra, con el diseño de fondo elegido =====
             fill.shader = RadialGradient(cx, cy, r, Color.rgb(22, 22, 24), Color.rgb(4, 4, 5), Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r, fill)
             fill.shader = null
+            val noRings = Choices.value(context, RINGS) == 1
+            if (!ambient) background(canvas, bounds, Choices.value(context, BACK), ringC)
             // ===== Aro del borde: banda de color con brillo, filete oscuro por fuera y aro plateado por dentro =====
             stroke.shader = null
+            if (!noRings) {
             stroke.color = a(ringC, 70)
             stroke.strokeWidth = r * 0.07f
             canvas.drawCircle(cx, cy, r * 0.958f, stroke)
@@ -364,6 +385,7 @@ class ElectroRenderer(
             stroke.color = Color.rgb(176, 182, 190)
             stroke.strokeWidth = r * 0.006f
             canvas.drawCircle(cx, cy, r * 0.918f, stroke)
+            }
 
             // ===== Arriba: nombre, línea, batería y pasos (medidas de la foto) =====
             wide(canvas, "ELECTRO", X(-0.536f), Y(-0.597f), r * 0.066f, white, Paint.Align.LEFT)
@@ -408,12 +430,15 @@ class ElectroRenderer(
             path.lineTo(bl, bb - k)
             path.lineTo(bl, bt + k)
             path.close()
-            fill.color = Color.rgb(8, 8, 9)
+            val dayBg = Choices.value(context, DAYBOX).let { if (it == 0) lineC else it }
+            fill.color = dayBg
             canvas.drawPath(path, fill)
             stroke.color = lineC
             stroke.strokeWidth = r * 0.012f
             canvas.drawPath(path, stroke)
-            wide(canvas, t.dayOfMonth.toString(), cx, Y(0.601f), r * 0.085f, white)
+            // Número negro sobre fondos claros, blanco sobre oscuros
+            val dayInk = if (Color.luminance(dayBg) > 0.45f) Color.rgb(14, 14, 16) else white
+            wide(canvas, t.dayOfMonth.toString(), cx, Y(0.601f), r * 0.085f, dayInk)
             // Mes y día de la semana grandes (como la foto: «Nov», «Mar»)
             val mon = t.month.getDisplayName(TextStyle.SHORT, loc).replace(".", "").lowercase(loc).replaceFirstChar { it.titlecase(loc) }.take(3)
             val dow = t.dayOfWeek.getDisplayName(TextStyle.SHORT, loc).replace(".", "").lowercase(loc).replaceFirstChar { it.titlecase(loc) }.take(3)
@@ -507,12 +532,14 @@ class ElectroRenderer(
             digits(canvas, mm, X(0.60f), Y(0.152f), r * 0.032f, r * 0.054f, ink, ghost)
 
             // Segunda línea: AM/PM, corazón y ritmo
-            if (!is24) Lcd.text14(canvas, if (t.hour < 12) "AM" else "PM", X(-0.71f), Y(0.24f), r * 0.043f, r * 0.076f, r * 0.01f, ink, ghost)
-            drawHeart(canvas, X(-0.515f), Y(0.278f), r * 0.032f, ink)
+            // AM o PM en 12 horas; «24H» si el reloj está en 24 horas
+            Lcd.text14(canvas, if (is24) "24H" else if (t.hour < 12) "AM" else "PM", X(-0.71f), Y(0.24f), r * 0.043f, r * 0.076f, r * 0.01f, ink, ghost)
+            val sh24 = if (is24) r * 0.05f else 0f
+            drawHeart(canvas, X(-0.515f) + sh24, Y(0.278f), r * 0.032f, ink)
             val hr = complications.textOf(HEART, context.resources)?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }
                 ?: heart.bpm.takeIf { it > 0 }?.toString() ?: "--"
-            digits(canvas, hr, X(-0.46f), Y(0.242f), r * 0.04f, r * 0.072f, ink, ghost)
-            Lcd.text14(canvas, "BPM", X(-0.46f) + digitsWidth(hr, r * 0.04f) + r * 0.03f, Y(0.242f), r * 0.034f, r * 0.072f, r * 0.008f, ink, ghost)
+            digits(canvas, hr, X(-0.46f) + sh24, Y(0.242f), r * 0.04f, r * 0.072f, ink, ghost)
+            Lcd.text14(canvas, "BPM", X(-0.46f) + sh24 + digitsWidth(hr, r * 0.04f) + r * 0.03f, Y(0.242f), r * 0.034f, r * 0.072f, r * 0.008f, ink, ghost)
         }
 
         // Hora grande con segundos
@@ -619,6 +646,158 @@ class ElectroRenderer(
     private fun dash(canvas: Canvas, x: Float, y: Float, r: Float, color: Int) {
         fill.color = color
         canvas.drawRect(x, y - r * 0.007f, x + r * 0.082f, y + r * 0.007f, fill)
+    }
+
+    // ===== Fondos con diseño: se dibujan una vez en una imagen y se reutilizan =====
+    private var backBmp: android.graphics.Bitmap? = null
+    private var backKey = ""
+
+    private fun background(canvas: Canvas, b: Rect, kind: Int, tint: Int) {
+        if (kind == 0) return
+        val key = "${b.width()}x${b.height()}:$kind:$tint"
+        if (key != backKey || backBmp == null) {
+            backBmp?.recycle()
+            val bmp = android.graphics.Bitmap.createBitmap(b.width(), b.height(), android.graphics.Bitmap.Config.ARGB_8888)
+            drawPattern(Canvas(bmp), b.width() / 2f, b.height() / 2f, min(b.width(), b.height()) / 2f, kind, tint)
+            backBmp = bmp
+            backKey = key
+        }
+        backBmp?.let { canvas.drawBitmap(it, b.left.toFloat(), b.top.toFloat(), null) }
+    }
+
+    private fun drawPattern(c: Canvas, cx: Float, cy: Float, r: Float, kind: Int, tint: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.save()
+        val clip = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
+        c.clipPath(clip)
+        when (kind) {
+            1 -> {
+                // Fibra de carbono: tejido de celdas oscuras con un brillo en diagonal
+                val s = r * 0.045f
+                var y = cy - r
+                var row = 0
+                while (y < cy + r) {
+                    var x = cx - r
+                    var col = 0
+                    while (x < cx + r) {
+                        val even = (row + col) % 2 == 0
+                        p.shader = LinearGradient(x, y, x + s, y + s, if (even) Color.rgb(34, 34, 37) else Color.rgb(14, 14, 16), if (even) Color.rgb(18, 18, 20) else Color.rgb(28, 28, 31), Shader.TileMode.CLAMP)
+                        c.drawRect(x, y, x + s, y + s, p)
+                        x += s; col++
+                    }
+                    y += s; row++
+                }
+                p.shader = null
+            }
+            2 -> {
+                // Panal: hexágonos finos del color del aro
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = r * 0.006f
+                p.color = a(tint, 55)
+                val hr = r * 0.075f
+                val w = hr * Math.sqrt(3.0).toFloat()
+                var row = 0
+                var y = cy - r - hr
+                while (y < cy + r + hr) {
+                    var x = cx - r - w + (if (row % 2 == 1) w / 2 else 0f)
+                    while (x < cx + r + w) {
+                        val hex = Path()
+                        for (k in 0 until 6) {
+                            val ang = Math.toRadians(60.0 * k - 30)
+                            val px = x + (hr * Math.cos(ang)).toFloat()
+                            val py = y + (hr * Math.sin(ang)).toFloat()
+                            if (k == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+                        }
+                        hex.close()
+                        c.drawPath(hex, p)
+                        x += w
+                    }
+                    y += hr * 1.5f; row++
+                }
+            }
+            3 -> {
+                // Circuito: pistas con codos y puntos de soldadura (siempre el mismo dibujo)
+                val rnd = java.util.Random(7)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = r * 0.007f
+                p.color = a(tint, 70)
+                val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = a(tint, 110) }
+                repeat(46) {
+                    var x = cx - r + rnd.nextFloat() * 2 * r
+                    var y = cy - r + rnd.nextFloat() * 2 * r
+                    val path = Path().apply { moveTo(x, y) }
+                    repeat(3) {
+                        val len = r * (0.08f + rnd.nextFloat() * 0.22f)
+                        when (rnd.nextInt(4)) { 0 -> x += len; 1 -> x -= len; 2 -> y += len; else -> y -= len }
+                        val dx = if (rnd.nextBoolean()) len * 0.3f else -len * 0.3f
+                        path.lineTo(x, y)
+                        x += dx; y += dx
+                        path.lineTo(x, y)
+                    }
+                    c.drawPath(path, p)
+                    c.drawCircle(x, y, r * 0.013f, dot)
+                }
+            }
+            4 -> {
+                // Ondas: líneas onduladas horizontales
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = r * 0.006f
+                p.color = a(tint, 55)
+                var y = cy - r
+                while (y < cy + r) {
+                    val wave = Path()
+                    var x = cx - r
+                    wave.moveTo(x, y)
+                    while (x < cx + r) {
+                        wave.quadTo(x + r * 0.06f, y - r * 0.035f, x + r * 0.12f, y)
+                        wave.quadTo(x + r * 0.18f, y + r * 0.035f, x + r * 0.24f, y)
+                        x += r * 0.24f
+                    }
+                    c.drawPath(wave, p)
+                    y += r * 0.07f
+                }
+            }
+            5 -> {
+                // Rejilla técnica: cuadrícula fina con cruces
+                p.strokeWidth = r * 0.004f
+                p.color = a(tint, 38)
+                val step = r * 0.08f
+                var v = -r
+                while (v < r) {
+                    c.drawLine(cx + v, cy - r, cx + v, cy + r, p)
+                    c.drawLine(cx - r, cy + v, cx + r, cy + v, p)
+                    v += step
+                }
+                p.strokeWidth = r * 0.007f
+                p.color = a(tint, 90)
+                v = -r
+                while (v < r) {
+                    var w = -r
+                    while (w < r) {
+                        c.drawLine(cx + v - r * 0.012f, cy + w, cx + v + r * 0.012f, cy + w, p)
+                        c.drawLine(cx + v, cy + w - r * 0.012f, cx + v, cy + w + r * 0.012f, p)
+                        w += step * 2
+                    }
+                    v += step * 2
+                }
+            }
+            6 -> {
+                // Rayos de sol desde el centro
+                p.strokeWidth = r * 0.012f
+                for (k in 0 until 72) {
+                    p.color = a(tint, if (k % 2 == 0) 34 else 16)
+                    val ang = Math.toRadians(k * 5.0)
+                    c.drawLine(cx, cy, cx + (r * Math.cos(ang)).toFloat(), cy + (r * Math.sin(ang)).toFloat(), p)
+                }
+            }
+            7 -> {
+                // Degradado: el color del aro se funde hacia el centro negro
+                p.shader = RadialGradient(cx, cy, r, intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, a(tint, 120)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+                c.drawCircle(cx, cy, r, p)
+                p.shader = null
+            }
+        }
+        c.restore()
     }
 
     /** Mezcla dos colores (k = cuánto del segundo) */
