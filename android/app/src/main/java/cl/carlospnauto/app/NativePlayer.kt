@@ -176,6 +176,8 @@ object NativePlayer {
             )
             .build()
         p.addListener(listener)
+        // (para el registro de cortes: el parlante se quedó sin audio, o la salida de sonido falló)
+        runCatching { p.addAnalyticsListener(sinkWatch) }
         exo = p
         if (!volLoaded) {
             volLoaded = true
@@ -348,6 +350,12 @@ object NativePlayer {
         if (p.mediaItemCount == 0) return@post
         if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
         if (!p.playWhenReady) ev("play ($reason" + (if (reason == "page") touchNote() else "") + ")")
+        if (!p.playWhenReady && byPerson(reason) && userPauseAt > 0L && SystemClock.elapsedRealtime() - userPauseAt < 8000) {
+            userPauseAt = 0L
+            askGen++
+            ev("pausa y play seguidos (${soundInfo()})")
+            pokePage(true)
+        }
         // Quedó con error (p. ej. la dirección de un puerto viejo): se vuelve a cargar desde su segundo
         if (p.playerError != null && p.mediaItemCount > 0) {
             val at = p.currentPosition
@@ -389,8 +397,19 @@ object NativePlayer {
         return if (ago < 2000) ", con toque" else ", sin toque"
     }
 
+    // Pausa y play seguidos por la persona tras sonar un rato: a veces es porque no se oía nada
+    // (se prueba pausar y seguir). Se anota con el estado del sonido para poder ver la causa
+    @Volatile private var askGen = 0
+    private var userPauseAt = 0L
+    private var playingSince = 0L
+    private fun byPerson(reason: String) = reason != "page" && reason != "sola" || SystemClock.elapsedRealtime() - MainActivity.touchAt < 2000
+
     fun pause(reason: String = "page") = main.post {
         val p = exo ?: return@post
+        if (p.playWhenReady && byPerson(reason)) {
+            val now = SystemClock.elapsedRealtime()
+            userPauseAt = if (playingSince > 0L && now - playingSince > 15_000) now else 0L
+        }
         if (reason == "page" && justOpened(p)) {
             Log.i(TAG, "Pausa de la página al abrir la app (vieja): se ignora")
             playGen++
@@ -454,7 +473,7 @@ object NativePlayer {
             val ms = SystemClock.elapsedRealtime() - mutedAt
             mutedAt = 0L
             ev("la página devolvió el volumen (${ms} ms en silencio)")
-            if (ms >= 500 && playingNow) cutGen++
+            if (ms >= 500 && playingNow) cut()
         }
         pageVolume = nv
         applyVolume()
@@ -658,6 +677,8 @@ object NativePlayer {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) MainActivity.lastSoundAt = System.currentTimeMillis()
+            if (isPlaying && playingSince == 0L) playingSince = SystemClock.elapsedRealtime()
+            if (!isPlaying) playingSince = 0L
             // (al arrancar o seguir tras una pausa la salida de sonido tarda ~1 s: no es un corte)
             if (isPlaying) silGraceUntil = SystemClock.elapsedRealtime() + 2000
             snap()
@@ -818,8 +839,59 @@ object NativePlayer {
         if (pageVolume <= 0f && p.playWhenReady && now - hiddenSince > 20000 && !NativeResume.active) {
             val v = runCatching { app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.getFloat("vol", 1f) }.getOrNull() ?: 1f
             Log.w(TAG, "Volumen en 0 con la app fuera de la vista: vuelve a $v")
+            ev("volumen en 0 con la app escondida: vuelve a %.2f".format(java.util.Locale.US, if (v > 0f) v else 1f))
             pageVolume = if (v > 0f) v else 1f
             applyVolume()
+        }
+    }
+
+    // ===== Faltas de audio en la salida de sonido (para el registro) =====
+    private var underrunAt = 0L
+    private val sinkWatch = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onAudioUnderrun(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+            // El parlante se quedó sin audio que tocar (un corte que se oye): el reproductor no le
+            // pasó datos a tiempo. Una vez cada 5 s como mucho en el registro
+            val now = SystemClock.elapsedRealtime()
+            if (now - underrunAt < 5000) return
+            underrunAt = now
+            ev("faltó audio al parlante (${elapsedSinceLastFeedMs} ms sin datos" + (if (MainActivity.isShown()) "" else ", app escondida") + ")")
+            cut()
+        }
+
+        override fun onAudioTrackInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+            // (una salida de sonido nueva en plena música puede oírse como un corte cortito)
+            ev("salida de sonido nueva (${audioTrackConfig.sampleRate} Hz" + (if (audioTrackConfig.offload) ", offload" else "") + ")")
+        }
+
+        override fun onAudioSinkError(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSinkError: Exception) {
+            ev("falla de la salida de sonido: ${audioSinkError.javaClass.simpleName} ${audioSinkError.message.orEmpty().take(60)}")
+        }
+    }
+
+    /** Cómo está el sonido ahora (para el registro): volumen, realce, ecualizador y por dónde sale */
+    fun soundInfo(): String {
+        val p = exo ?: return ""
+        val a = app?.getSystemService(AudioManager::class.java)
+        val tel = runCatching { "${a!!.getStreamVolume(AudioManager.STREAM_MUSIC)}/${a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}" }.getOrDefault("?")
+        val e = enhancer
+        val boost = runCatching { if (e != null && e.enabled) "+%.1f dB".format(java.util.Locale.US, e.targetGain / 100f) else "no" }.getOrDefault("?")
+        return "vol %.2f, página %.2f, teléfono %s, realce %s, ecualizador %s, sale por %s".format(
+            java.util.Locale.US, p.volume, pageVolume, tel, boost, NativeEq.describe(), runCatching { outputName(a!!) }.getOrDefault("?"),
+        )
+    }
+
+    private fun outputName(a: AudioManager): String {
+        val types = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val at = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            a.getAudioDevicesForAttributes(at).map { it.type }
+        } else a.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+        return when {
+            types.any { it == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || (android.os.Build.VERSION.SDK_INT >= 31 && it == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) } -> "Bluetooth"
+            types.any { it == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || it == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it == android.media.AudioDeviceInfo.TYPE_USB_HEADSET } -> "audífonos con cable"
+            types.any { it == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } -> "parlante"
+            types.any { it == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } -> "auricular de llamada"
+            types.isEmpty() -> "ninguna salida"
+            else -> "otra (${types.first()})"
         }
     }
 
@@ -827,11 +899,18 @@ object NativePlayer {
     // Un corte que no pasa por «cargando»: suena, pero la posición no avanza (la salida de sonido se
     // detuvo un momento) o el volumen quedó en 0. Se cuenta en cutGen y la página lo informa
     @Volatile private var cutGen = 0
+    /** Un corte para el registro (con la app escondida, la página lo informa ya) */
+    private fun cut() {
+        cutGen++
+        pokePage(true)
+    }
     private var silPrevAt = 0L
     private var silPrevPos = -1L
     private var silPrevItem = -1
     private var silMs = 0L
     @Volatile private var silGraceUntil = 0L
+    private var silFixed = false
+    private val silFixes = ArrayDeque<Long>()
     private var mutedAt = 0L
     private fun watchSilence(p: ExoPlayer) {
         val now = SystemClock.elapsedRealtime()
@@ -843,15 +922,33 @@ object NativePlayer {
         if (playing && silPrevPos >= 1500 && silPrevItem == itemGen && wall in 1..3000 && now >= silGraceUntil) {
             val got = pos - silPrevPos
             if (got < 0 || got > wall * 3) silMs = 0L // (un salto)
-            else if (got < wall / 4) silMs += wall
-            else if (got >= wall / 2) {
+            else if (got < wall / 4) {
+                silMs += wall
+                // Quiere sonar pero no avanza hace 2,5 s (la salida de sonido quedó trabada): se rehace
+                // ya, en vez de esperar a que vuelva sola (a veces no volvía y había que entrar a la app)
+                if (silMs >= 2500 && !silFixed) {
+                    silFixed = true
+                    // (hasta 3 veces cada 2 min: si no se arregla así, no se insiste)
+                    while (silFixes.isNotEmpty() && now - silFixes.first() > 120_000L) silFixes.removeFirst()
+                    if (silFixes.size < 3) {
+                        silFixes.addLast(now)
+                        ev("sonaba sin avanzar ${silMs} ms: se rehace la salida (${soundInfo()})")
+                        refreshOutput("sin avanzar")
+                    } else ev("sigue sin avanzar (${soundInfo()})")
+                    cut()
+                }
+            } else if (got >= wall / 2) {
                 if (silMs >= 500) {
-                    cutGen++
+                    cut()
                     ev("sonaba sin avanzar ${silMs} ms")
                 }
                 silMs = 0L
+                silFixed = false
             }
-        } else silMs = 0L
+        } else {
+            silMs = 0L
+            silFixed = false
+        }
         silPrevAt = now
         silPrevPos = pos
         silPrevItem = itemGen
@@ -885,7 +982,7 @@ object NativePlayer {
             .put("itemGen", itemGen).put("itemReason", itemReason)
             .put("pauseGen", pauseGen).put("pauseReason", pauseReason).put("playGen", playGen)
             .put("errGen", errGen).put("err", err).put("endGen", endGen)
-            .put("gain", gainDb.toDouble()).put("cutGen", cutGen)
+            .put("gain", gainDb.toDouble()).put("cutGen", cutGen).put("askGen", askGen)
             .apply { if (isRadio()) put("radio", radioJson()) }
             .toString()
     }
@@ -1120,6 +1217,8 @@ object NativePlayer {
     )
 
     private var musicZero = false
+    private var inactiveSince = 0L
+    private var inactiveNoted = false
 
     private fun watchSound(p: ExoPlayer) {
         val c = app ?: return
@@ -1137,6 +1236,20 @@ object NativePlayer {
         if (mode != lastMode) ev(if (mode == AudioManager.MODE_NORMAL) "modo normal del sonido" else if (mode == AudioManager.MODE_IN_CALL) "modo llamada (en llamada)" else "modo llamada ($mode)")
         lastMode = mode
         // (para el registro: con la música sonando, el volumen del teléfono en 0 también es «sin sonido»)
+        // Sonando para el reproductor, pero Android no ve ninguna música sonando (la salida quedó
+        // muda por fuera de la app): al registro, una vez por vez
+        if (p.isPlaying && !a.isMusicActive) {
+            if (inactiveSince == 0L) inactiveSince = now
+            else if (now - inactiveSince > 3000 && !inactiveNoted) {
+                inactiveNoted = true
+                ev("sonaba pero Android no oía música (${soundInfo()})")
+                cut()
+            }
+        } else {
+            if (inactiveNoted && p.isPlaying) ev("Android vuelve a oír la música (${(now - inactiveSince) / 1000} s)")
+            inactiveSince = 0L
+            inactiveNoted = false
+        }
         val zero = p.isPlaying && runCatching { a.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || a.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
         if (zero != musicZero) {
             musicZero = zero

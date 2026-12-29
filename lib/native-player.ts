@@ -893,13 +893,26 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   let cutAt = 0
   let cutReported = false
   let lastCutGen = -1
+  let lastAskGen = -1
+  // Silencios en cualquier momento (también en segundo plano o con la app abierta hace rato): antes
+  // solo se informaban en los 20 s después de volver a la app y los demás no se veían en el panel.
+  // Uno cada 10 min como mucho, y hasta 6 por cada vez que se abre la app
+  let anyAt = -Infinity
+  let anyCount = 0
+  const when = () =>
+    document.visibilityState === 'hidden' ? 'en segundo plano' : shownAt && performance.now() - shownAt < 20000 ? 'al volver a la app' : 'con la app abierta'
+  const reportAny = (what: string) => {
+    if (performance.now() - anyAt < 10 * 60_000 || anyCount >= 6) return
+    anyAt = performance.now()
+    anyCount++
+    report(`${what} ${when()}`)
+  }
   const report = (what: string) => {
-    cutReported = true
     let log = ''
     try {
       log = (n as unknown as { npEvents?: () => string }).npEvents?.() ?? ''
     } catch {}
-    const head = `${what} al volver a la app · `
+    const head = `${/ (en segundo plano|al volver a la app|con la app abierta)$/.test(what) ? what : `${what} al volver a la app`} · `
     // (solo caben 500 letras: se dejan los eventos más recientes, que son los que explican el corte)
     let ev = log.split('; ')
     while (ev.length > 1 && head.length + ev.join('; ').length > 500) ev = ev.slice(1)
@@ -911,7 +924,14 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     if (typeof cg === 'number') {
       const changed = lastCutGen >= 0 && cg !== lastCutGen
       lastCutGen = cg
-      if (changed && !cutReported && shownAt && performance.now() - shownAt < 20000) return report('Silencio sin pausa')
+      if (changed) return reportAny('Silencio sin pausa')
+    }
+    // (la persona pausó y siguió al tiro tras sonar un rato: a veces es porque no se oía nada)
+    const ag = (s as State & { askGen?: number }).askGen
+    if (typeof ag === 'number') {
+      const changed = lastAskGen >= 0 && ag !== lastAskGen
+      lastAskGen = ag
+      if (changed) return reportAny('Pausa y play seguidos')
     }
     if (cutReported || !shownAt) return
     if (performance.now() - shownAt > 20000) {
@@ -923,6 +943,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       const ms = performance.now() - cutAt
       cutAt = 0
       if (ms < 600) return
+      cutReported = true
       report(`Corte de ${(ms / 1000).toFixed(1)} s`)
     } else if (!s.pw) cutAt = 0
   }

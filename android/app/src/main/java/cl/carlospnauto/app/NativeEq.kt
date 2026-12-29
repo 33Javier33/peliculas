@@ -178,8 +178,14 @@ object NativeEq {
             lastResult = "ok"
             return "ok"
         }
+        val wasOn = lastKey.startsWith("true|")
         return try {
             val r = applySoft(on, gains, leveler)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (wasOn && now - tunedAt > 10_000) {
+                tunedAt = now
+                NativePlayer.ev("ecualizador ajustado")
+            }
             lastKey = key
             lastResult = r
             failedAt = 0L
@@ -327,6 +333,22 @@ object NativeEq {
     fun activityGone() {
         if (session == 0) release()
     }
+
+    /** Para el registro de cortes: qué procesadores del teléfono están puestos ahora */
+    fun describe(): String {
+        val e = runCatching { eq?.enabled == true }.getOrDefault(false)
+        val d = runCatching { dp?.enabled == true }.getOrDefault(false)
+        val base = when {
+            e && d -> "sí + nivelador"
+            e -> "sí"
+            d -> "nivelador"
+            else -> "no"
+        }
+        return if (makeupDb > 0.05f) "$base (+%.1f dB)".format(java.util.Locale.US, makeupDb) else base
+    }
+
+    // (ajustes del ecualizador con música sonando: al registro, uno cada 10 s como mucho)
+    private var tunedAt = 0L
 
     @Synchronized
     fun release() {

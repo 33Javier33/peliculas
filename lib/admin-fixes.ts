@@ -8,11 +8,11 @@ const RULES: { test: RegExp; where?: RegExp; fix: Fix }[] = [
     test: /.*/,
     where: /^corte-al-volver$/,
     fix: {
-      titulo: 'Corte de música al volver a la app',
+      titulo: 'Corte o silencio de la música',
       causa:
-        'La música se cortó en los primeros segundos después de volver a la app o desbloquear el teléfono. El detalle muestra lo que hizo el reproductor del teléfono justo antes (de lo más antiguo a lo más reciente).',
+        'La música se cortó o quedó en silencio (al volver a la app, en segundo plano o con la app abierta), o la persona pausó y siguió al tiro después de sonar un rato (a veces porque no se oía). El detalle muestra lo que hizo el reproductor del teléfono justo antes, de lo más antiguo a lo más reciente, con el estado del sonido: volumen del reproductor y de la página, volumen del teléfono, realce, ecualizador y por dónde sale el sonido.',
       solucion:
-        'Copiar el detalle y enviarlo para corregirlo. Si en el detalle aparece «ecualizador» o «nivelador», el corte vino del ecualizador (corregido en la app 1.0.171: actualizar).',
+        'Copiar el detalle y enviarlo para corregirlo. Pistas: «faltó audio al parlante» = al teléfono no le llegó audio a tiempo; «sonaba sin avanzar» = la salida de sonido se trabó (las versiones nuevas la rehacen solas); «Android no oía música» = la salida quedó muda por fuera de la app; «pausa: …» dice quién pausó.',
       grave: true,
     },
   },
