@@ -6,6 +6,7 @@ import { useMusicStore, parseTrackMeta } from '@/store/musicStore'
 import { ytIdOf } from '@/lib/pip'
 import { castKind } from '@/lib/native-cast'
 import type { MusicVideo } from '@/lib/youtube-music'
+import { isBlocked } from '@/store/blockStore'
 
 // ===== Reproductor del teléfono para toda la música (APK con NativePlayer) =====
 // El <audio> de la página deja de sonar: se convierte en un control remoto del reproductor del
@@ -253,12 +254,17 @@ function sendUpcoming() {
         if (k > at) at = k
       } catch {}
     }
-    let next = st.queue.slice(at + 1, at + 8)
+    // (sin las ocultas: la página las salta al pasar a la siguiente; si el teléfono tocaba una, al
+    // volver a la app la página ponía otra y cortaba)
+    let next = st.queue.slice(at + 1, at + 9).filter((t) => !isBlocked(t)).slice(0, 7)
     // Repetir todo: tras la última vuelve a la primera, las vueltas que haga falta (antes el
     // teléfono terminaba la lista y, con la página dormida, quedaba en silencio)
     if (st.repeatMode === 'all' && next.length < 7 && st.queue.length) {
       next = []
-      for (let i = 1; i <= 7; i++) next.push(st.queue[(at + i) % st.queue.length])
+      for (let i = 1; i <= 7 + 7 && next.length < 7; i++) {
+        const t = st.queue[(at + i) % st.queue.length]
+        if (!isBlocked(t)) next.push(t)
+      }
     }
     for (const t of next) {
       const src = srcFor(t) ?? pendingSrc(t)
@@ -282,6 +288,8 @@ function sendUpcoming() {
 // había que pausar, tocar Siguiente y dar play. Ahora, apenas cambia la canción de la página, se le
 // manda al teléfono; y a los 2,5 s se revisa que no siga en la que se dejó.
 let guardTimer = 0
+/** La persona pidió play fuera de la pantalla (widget, notificación, reloj): cuenta como un toque */
+export const USER_PLAY_EVENT = 'cpn-user-play'
 const bare = (u: string) => u.split('?')[0]
 function switchPhone(oldSrc: string | null) {
   const n = np()
@@ -387,6 +395,11 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   let loadPauseTimer = 0
   // Hasta cuándo se protege lo adoptado al armarse la página (ver más abajo)
   let adoptUntil = 0
+  // La canción que tenía el teléfono al armarse la página no estaba en la cola (y cuál era)
+  let adoptMiss = false
+  let adoptItem = -1
+  // Estaba en pausa al armarse la página (cuál pausa): el play automático de la página es viejo
+  let adoptPause = -1
 
   // ===== El teléfono manda al volver a la app =====
   // Con la app en segundo plano la música la lleva el teléfono (avanza canciones, pausa por otra app,
@@ -403,6 +416,8 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   }
   window.addEventListener('pointerdown', onGesture, true)
   window.addEventListener('keydown', onGesture, true)
+  // (play pedido a propósito fuera de la pantalla: widget, notificación, reloj, botón de audífonos)
+  window.addEventListener(USER_PLAY_EVENT, onGesture)
   const byUser = () => performance.now() - gestureAt < 1500
   const asleep = () => document.visibilityState === 'hidden' || performance.now() < wakeUntil
   /** El teléfono suena y la página no debe tocarlo (escondida o recién vuelta, sin toque de la persona) */
@@ -520,7 +535,10 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
       fsrc = st.src
       return
     }
-    if ((performance.now() < adoptUntil || phoneInCharge()) && phone && fsrc && noQuery(src) !== noQuery(fsrc)) {
+    // (adoptada una canción que no está en la cola de la página: mientras el teléfono siga en ella,
+    // nada de la página la cambia sin un toque)
+    if (adoptMiss && phone && fsrc && noQuery(src) !== noQuery(fsrc) && !byUser() && (performance.now() < adoptUntil || poll()?.itemGen === adoptItem)) return
+    if ((performance.now() < adoptUntil || phoneInCharge()) && phone && fsrc && noQuery(src) !== noQuery(fsrc) && !byUser()) {
       const s = useMusicStore.getState()
       const c = s.queue[s.currentIndex]
       const cs = c ? srcFor(c) : null
@@ -713,15 +731,16 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     value() {
       if (!phone) return origPlay.call(el)
       window.clearTimeout(loadPauseTimer)
-      // El teléfono quedó en pausa por la persona (notificación, botón de los audífonos) o porque se
-      // desconectaron los audífonos, y la página aún no se enteraba (dormida, o recién vuelta a la
-      // app): su play automático es viejo y ponía la música por el parlante al abrir la app. Un
-      // toque en la pantalla sí cuenta. (Si fue otra app la que tomó el sonido, sí se retoma)
+      // El teléfono quedó en pausa (la persona, audífonos desconectados u otra app con sonido) y la
+      // página aún no se enteraba (dormida, recién vuelta a la app o recién armada): su play
+      // automático es viejo. Como en YouTube Music, lo pausado sigue en pausa hasta que la persona
+      // dé play (antes sonaba sola al volver a la app, o por el parlante). Un toque sí cuenta
       if (!byUser()) {
         const s1 = poll()
         const r = s1?.pauseReason
-        if (s1 && !s1.pw && s1.pauseGen > 0 && r !== 'page' && r !== 'end' && r !== 'focus' && (s1.pauseGen !== lastPause || performance.now() < wakeUntil)) {
-          note(`play de la página ignorado (pausa: ${r})`)
+        const old = !!s1 && !s1.pw && ((s1.pauseGen > 0 && r !== 'page' && r !== 'end' && (s1.pauseGen !== lastPause || performance.now() < wakeUntil)) || (performance.now() < adoptUntil && s1.pauseGen === adoptPause))
+        if (s1 && old) {
+          note(`play de la página ignorado (pausa: ${r || 'al armarse la página'})`)
           tick()
           return Promise.resolve()
         }
@@ -771,21 +790,70 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     },
   })
 
-  // La página se armó de nuevo con el teléfono ya sonando (Android la cerró en segundo plano, o
-  // se reabrió la app): se adopta lo que suena tal cual, sin recargar ni mover el segundo
+  // La página se armó de nuevo (Android la cerró en segundo plano, se recargó sola con una versión
+  // nueva de la web, o se reabrió la app) y el teléfono tiene una canción, SONANDO O EN PAUSA: se
+  // adopta tal cual (la canción, el segundo y si está en pausa), sin recargar ni mover nada.
+  // Antes solo si sonaba: en pausa, la página volvía a la canción y al segundo que tenía guardados
+  // al irse a segundo plano (el teléfono ya había pasado a otras) y se los imponía al teléfono:
+  // corte, otra canción, o la canción que iba terminando volvía a sonar
+  const syncStore = () => {
+    const s = poll() as (State & { t?: string; a?: string; art?: string }) | null
+    if (!s || !s.src || !isPhoneSrc(s.src)) return
+    const store = useMusicStore.getState()
+    let k = findTrack(store.queue, s.id, store.currentIndex, s.src)
+    // (sin «retomar» el segundo guardado: el teléfono ya va donde corresponde)
+    const patch: Record<string, unknown> = { resumeAt: 0 }
+    // No estaba en la cola guardada (la cola cambió con la página dormida): se agrega después de la
+    // actual con el nombre que da el teléfono, para que la app muestre lo que de verdad suena
+    const yt = s.src.match(/\/yt\/([A-Za-z0-9_-]{11})/)?.[1]
+    if (k < 0 && yt && s.t) {
+      const d = Math.round((s.dur || 0) / 1000)
+      const track: MusicVideo = {
+        id: yt,
+        title: s.a ? `${s.a} - ${s.t}` : s.t,
+        channelTitle: s.a || '',
+        thumbnail: s.art || '',
+        publishedAt: '',
+        description: '',
+        duration: d > 0 ? `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}` : undefined,
+      }
+      const q = [...store.queue]
+      k = Math.min(q.length, store.currentIndex + 1)
+      q.splice(k, 0, track)
+      patch.queue = q
+    }
+    adoptMiss = k < 0
+    adoptItem = s.itemGen
+    if (k >= 0) {
+      patch.currentIndex = k
+      patch.isVisible = true
+      if (s.dur > 0) {
+        patch.played = Math.min(1, s.pos / s.dur)
+        patch.duration = s.dur / 1000
+      }
+    }
+    if (store.isPlaying !== s.pw) patch.isPlaying = s.pw
+    useMusicStore.setState(patch as never)
+  }
   const s0 = poll()
-  if (s0 && s0.src && s0.pw && (s0.state === 2 || s0.state === 3) && isPhoneSrc(s0.src)) {
+  if (s0 && s0.src && (s0.state === 2 || s0.state === 3) && isPhoneSrc(s0.src)) {
     adoptUntil = performance.now() + 8000
     phone = true
     fsrc = s0.src
-    paused = false
+    paused = !s0.pw
+    if (!s0.pw) adoptPause = s0.pauseGen
     lastItem = s0.itemGen
     lastPause = s0.pauseGen
     lastPlay = s0.playGen
-    const store = useMusicStore.getState()
-    const k = findTrack(store.queue, s0.id, store.currentIndex, s0.src)
-    if (k >= 0 && k !== store.currentIndex) store.playIndex(k)
-    if (!useMusicStore.getState().isPlaying) useMusicStore.getState().setIsPlaying(true)
+    if (useMusicStore.getState().hasHydrated) syncStore()
+    else {
+      // Lo guardado (la cola y la canción de antes) se restaura después: recién ahí se alinea
+      const unsub = useMusicStore.subscribe((st) => {
+        if (!st.hasHydrated) return
+        unsub()
+        if (!byUser()) syncStore()
+      })
+    }
   }
 
   // La dirección que React ya le puso antes de esto
@@ -969,6 +1037,7 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
     document.removeEventListener('visibilitychange', onVis, true)
     window.removeEventListener('pointerdown', onGesture, true)
     window.removeEventListener('keydown', onGesture, true)
+    window.removeEventListener(USER_PLAY_EVENT, onGesture)
   }
   return stop
 }

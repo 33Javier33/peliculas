@@ -102,6 +102,8 @@ object NativePlayer {
     }
 
     fun attach(c: Context) {
+        // (para el registro: la página se armó de nuevo; si el teléfono ya tenía música, la adopta)
+        if ((exo?.mediaItemCount ?: 0) > 0) ev("la página se armó de nuevo")
         app = c.applicationContext
         inUse = true
         setEnabled(c, true)
@@ -647,7 +649,7 @@ object NativePlayer {
                     else -> if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) "pausa: botón de audífonos, reloj o auto"
                     else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE) "pausa: desde otro aparato" else "pausa de Android ($reason)"
                 })
-                resume.paused(pauseReason, byCmd, MainActivity.isShown(), headsetOut(), SystemClock.elapsedRealtime())
+                resume.paused(pauseReason, byCmd, headsetOut(), SystemClock.elapsedRealtime())
                 NativeEq.playPaused()
                 report()
                 snap()
@@ -983,6 +985,8 @@ object NativePlayer {
             .put("pauseGen", pauseGen).put("pauseReason", pauseReason).put("playGen", playGen)
             .put("errGen", errGen).put("err", err).put("endGen", endGen)
             .put("gain", gainDb.toDouble()).put("cutGen", cutGen).put("askGen", askGen)
+            // (nombre de lo que suena: la página, si se armó de nuevo y no la tiene en su cola, la agrega)
+            .apply { cur?.let { c -> put("t", c.optString("title")).put("a", c.optString("artist")).put("art", c.optString("artwork")) } }
             .apply { if (isRadio()) put("radio", radioJson()) }
             .toString()
     }
@@ -1158,16 +1162,10 @@ object NativePlayer {
     }
 
     private fun checkResume(p: ExoPlayer, a: AudioManager) {
-        if (!inUse) return
-        val now = SystemClock.elapsedRealtime()
-        if (resume.focusLostAt == 0L && resume.noisyAt == 0L) return
-        val configs = runCatching { a.activePlaybackConfigurations.map { it.audioAttributes.usage } }.getOrNull()
-        // (si Android no deja ver quién suena, se toma como ocupado: no se retoma a ciegas)
-        val other = configs == null || a.isMusicActive ||
-            configs.any { it == android.media.AudioAttributes.USAGE_MEDIA || it == android.media.AudioAttributes.USAGE_GAME }
-        val busy = a.mode != AudioManager.MODE_NORMAL || a.activeRecordingConfigurations.isNotEmpty() ||
-            configs?.any { it in busyUsages } == true
-        val r = resume.check(now, p.playWhenReady, p.mediaItemCount > 0, other, busy, resume.noisyAt > 0L && headsetOut()) ?: return
+        if (!inUse || resume.noisyAt == 0L) return
+        // (en llamada no: se sigue cuando la persona quiera)
+        if (a.mode != AudioManager.MODE_NORMAL) return
+        val r = resume.check(SystemClock.elapsedRealtime(), p.playWhenReady, p.mediaItemCount > 0, headsetOut()) ?: return
         ev(r.why)
         if (r.play) play("sola")
     }

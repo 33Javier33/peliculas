@@ -43,7 +43,7 @@ import YoutubePlayer from '@/components/YoutubePlayer'
 import { useMusicStore, parseTrackMeta, splitTitle } from '@/store/musicStore'
 import { useLiveStore } from '@/store/liveStore'
 import { startTiming } from '@/lib/start-timing'
-import { nativePlayerOn, installNativeFacade, nativeRadioSrc, nativeRadioWarm } from '@/lib/native-player'
+import { nativePlayerOn, installNativeFacade, nativeRadioSrc, nativeRadioWarm, USER_PLAY_EVENT } from '@/lib/native-player'
 import { useRadioNowPoller, useRadioNow, radioSongLabel } from '@/lib/radio-now'
 import { startTaste, rankForRadio, favoriteArtists } from '@/lib/taste'
 import { getSegments, usableSegments, skipTarget, getSkipOfftopic, type Segment } from '@/lib/skip-segments'
@@ -1688,6 +1688,7 @@ export default function MusicPlayerBar() {
       const n = getNative()
       if (n?.takeWidgetPlay?.()) {
         resumeTriedRef.current = true
+        window.dispatchEvent(new Event(USER_PLAY_EVENT))
         setIsPlaying(true)
         // La app vuelve al fondo apenas suena de verdad (no antes: escondida no podría empezar).
         // Si no sonó en 8 s no se la manda al fondo (si la abres tú, te quedas en ella).
@@ -2897,6 +2898,7 @@ export default function MusicPlayerBar() {
       if (a !== 'play' && a !== 'pause') takeGuardRef.current = null
       const st = useMusicStore.getState()
       if (a === 'play') {
+        window.dispatchEvent(new Event(USER_PLAY_EVENT))
         st.setIsPlaying(true)
         // Play desde la notificación o el widget tras un rato sin usar el teléfono: la dirección
         // del audio pudo vencer (YouTube las da por unas horas) y no arrancaba. Si a los 3 s no
