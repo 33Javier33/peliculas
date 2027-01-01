@@ -102,8 +102,10 @@ object NativePlayer {
     }
 
     fun attach(c: Context) {
-        // (para el registro: la página se armó de nuevo; si el teléfono ya tenía música, la adopta)
-        if ((exo?.mediaItemCount ?: 0) > 0) ev("la página se armó de nuevo")
+        // (para el registro: la página se armó de nuevo; si el teléfono ya tenía música, la adopta.
+        // Esto corre en el hilo de la página: al reproductor no se le pregunta nada desde aquí, solo
+        // se mira lo último que informó. Preguntarle fallaba y dejaba la música sin sonar)
+        if (sSrc.isNotEmpty()) ev("la página se armó de nuevo")
         app = c.applicationContext
         inUse = true
         setEnabled(c, true)

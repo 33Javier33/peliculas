@@ -360,7 +360,17 @@ export function installNativeFacade(el: HTMLMediaElement): () => void {
   if (!n) return () => {}
   if ((el as unknown as { __np?: boolean }).__np) return () => {}
   ;(el as unknown as { __np?: boolean }).__np = true
-  n.npAttach()
+  // Si el teléfono falla al conectarse (un error de la app), se sigue igual y se reintenta: antes
+  // un error aquí dejaba el reproductor sin instalar y la música no sonaba
+  const attach = (left: number) => {
+    try {
+      n.npAttach()
+    } catch (e) {
+      if (left > 0) window.setTimeout(() => attach(left - 1), 400)
+      else reportError('np-attach', String((e as Error)?.message || e).slice(0, 200))
+    }
+  }
+  attach(3)
   hookStore()
 
   const proto = HTMLMediaElement.prototype
