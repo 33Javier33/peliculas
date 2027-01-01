@@ -8,6 +8,7 @@ import type { MusicVideo } from '@/lib/youtube-music'
 import { usePlaylistStore } from '@/store/playlistStore'
 import WebMusicResults from '@/components/WebMusicResults'
 import { useMusicStore } from '@/store/musicStore'
+import { trackOrigin, ORIGIN_LABEL, type TrackOrigin } from '@/lib/track-origin'
 
 // Buscador de tu biblioteca: artistas, álbumes, canciones y playlists que tienes guardados
 // (♥, álbumes guardados, discos de archive.org y enlaces, y descargas). Sin internet.
@@ -71,6 +72,13 @@ export default function LibrarySearch({
     }
   }, [q, songs, artists, albums, playlists, artistOf, albumOf])
   const total = res ? res.artists.length + res.albums.length + res.songs.length + res.playlists.length : 0
+  // Las canciones, separadas: lo buscado en PulsoMusic primero, luego Internet Archive y otros enlaces
+  const songGroups = useMemo(() => {
+    if (!res) return []
+    const by: Record<TrackOrigin, MusicVideo[]> = { pulso: [], archive: [], links: [] }
+    for (const t of res.songs) by[trackOrigin(t)].push(t)
+    return (['pulso', 'archive', 'links'] as const).filter((o) => by[o].length).map((o) => ({ origin: o, songs: by[o] }))
+  }, [res])
   const head = 'flex items-center gap-1.5 text-slate-400 text-xs font-bold uppercase tracking-[0.08em] font-display mb-2 mt-4'
   const done = () => setQ('')
 
@@ -135,15 +143,15 @@ export default function LibrarySearch({
               </div>
             </>
           )}
-          {res.songs.length > 0 && (
-            <>
+          {songGroups.map(({ origin, songs: list }) => (
+            <div key={origin}>
               <p className={head}>
-                <Music2 className="w-3.5 h-3.5" /> Canciones
+                <Music2 className="w-3.5 h-3.5" /> {origin === 'pulso' ? 'Canciones' : `Canciones de ${ORIGIN_LABEL[origin]}`}
               </p>
               <ul className="divide-y divide-white/5">
-                {res.songs.map((t, i) => (
+                {list.map((t, i) => (
                   <li key={t.id}>
-                    <button onClick={() => useMusicStore.getState().play(res.songs, i)} className="w-full flex items-center gap-3 py-2 text-left hover:bg-white/5 rounded-lg px-1">
+                    <button onClick={() => useMusicStore.getState().play(list, i)} className="w-full flex items-center gap-3 py-2 text-left hover:bg-white/5 rounded-lg px-1">
                       <span className="relative w-10 h-10 rounded-lg overflow-hidden bg-surface-2 shrink-0">
                         {t.thumbnail && <Image src={t.thumbnail} alt="" fill sizes="40px" className="object-cover" />}
                       </span>
@@ -156,8 +164,8 @@ export default function LibrarySearch({
                   </li>
                 ))}
               </ul>
-            </>
-          )}
+            </div>
+          ))}
           {res.playlists.length > 0 && (
             <>
               <p className={head}>

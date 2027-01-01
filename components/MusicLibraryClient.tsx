@@ -16,6 +16,7 @@ import { TrackDownloadIcon, GroupDownloadIcon, OfflineCountText } from '@/compon
 import AudioLinksSection from '@/components/AudioLinksSection'
 import BackupRestore from '@/components/BackupRestore'
 import ArchiveSearchSection from '@/components/ArchiveSearchSection'
+import { trackOrigin, ORIGIN_LABEL, type TrackOrigin } from '@/lib/track-origin'
 import { useShallow } from 'zustand/react/shallow'
 import { TrackStateOverlay } from '@/components/TrackState'
 import LocalMusicSection from '@/components/LocalMusicSection'
@@ -99,7 +100,7 @@ export default function MusicLibraryClient() {
   // ♥ = Me gusta: solo las canciones que marcaste tú (no las de un álbum guardado o descargado)
   const likedIds = useMemo(() => new Set(liked.map((t) => t.id)), [liked])
   const toggleLike = (t: MusicVideo) => useMusicStore.getState().toggleSaved(t)
-  const saved = useMemo<SavedTrack[]>(() => {
+  const allSaved = useMemo<SavedTrack[]>(() => {
     const addedAt = new Map<string, number>()
     for (const a of linkAlbums) a.trackIds.forEach((id, i) => addedAt.set(id, a.addedAt - i))
     const known = new Set(liked.map((t) => t.id))
@@ -120,6 +121,16 @@ export default function MusicLibraryClient() {
     // Lo oculto («No me interesa») no se muestra (sigue guardado: se recupera en Configuración)
     return withoutBlocked([...liked, ...fromLinks, ...fromAlbums, ...fromDownloads])
   }, [liked, linkTracks, linkAlbums, downloadedItems, savedAlbums, blockedVersion])
+  // Lo buscado en PulsoMusic por un lado y lo de Internet Archive (y otros enlaces) por otro
+  const [origin, setOrigin] = useState<TrackOrigin | 'all'>('all')
+  const originCounts = useMemo(() => {
+    const c: Record<TrackOrigin, number> = { pulso: 0, archive: 0, links: 0 }
+    for (const t of allSaved) c[trackOrigin(t)]++
+    return c
+  }, [allSaved])
+  // (si ya no queda nada de esa parte, se vuelve a ver todo)
+  const originOn = origin !== 'all' && originCounts[origin] > 0 ? origin : 'all'
+  const saved = useMemo(() => (originOn === 'all' ? allSaved : allSaved.filter((t) => trackOrigin(t) === originOn)), [allSaved, originOn])
   const removeSaved = (id: string) => {
     if (liked.some((t) => t.id === id)) return removeLiked(id)
     // De un álbum guardado: sale del álbum (y el álbum, si queda vacío)
@@ -144,7 +155,7 @@ export default function MusicLibraryClient() {
   // Al volver atrás se ve la misma pestaña y filtro; /music/library?tab=playlists abre las playlists
   const libRestored = useRef(false)
   useEffect(() => {
-    const saved = readSession<{ tab: Tab; sec?: Sec; artist: string | null; album: string | null; query: string; scrollY: number }>('library-view')
+    const saved = readSession<{ tab: Tab; sec?: Sec; artist: string | null; album: string | null; query: string; scrollY: number; origin?: TrackOrigin | 'all' }>('library-view')
     const qs = new URLSearchParams(window.location.search)
     const qSec = qs.get('seccion') as Sec | null
     if (qs.get('tab') === 'playlists') setTab('playlists')
@@ -155,6 +166,7 @@ export default function MusicLibraryClient() {
       setSelectedArtist(saved.artist)
       setSelectedAlbum(saved.album)
       setQuery(saved.query)
+      if (saved.origin) setOrigin(saved.origin)
       if (saved.scrollY) setTimeout(() => window.scrollTo(0, saved.scrollY), 120)
     }
     libRestored.current = true
@@ -178,8 +190,8 @@ export default function MusicLibraryClient() {
     return () => clearTimeout(t)
   }, [saved.length])
   useEffect(() => {
-    if (libRestored.current) patchSession('library-view', { tab, sec, artist: selectedArtist, album: selectedAlbum, query })
-  }, [tab, sec, selectedArtist, selectedAlbum, query])
+    if (libRestored.current) patchSession('library-view', { tab, sec, artist: selectedArtist, album: selectedAlbum, query, origin })
+  }, [tab, sec, selectedArtist, selectedAlbum, query, origin])
 
   // Persisted state via zustand is only populated after mount on the client.
   useEffect(() => setMounted(true), [])
@@ -469,7 +481,7 @@ export default function MusicLibraryClient() {
               <div>
                 <h1 className="flex items-center gap-2 text-3xl sm:text-4xl font-black text-white leading-tight">Mi biblioteca <HelpTip title="Tu biblioteca" text="Todo lo que guardas con ♥: canciones (Me gusta), álbumes, playlists y discos. La lupa de arriba busca primero en tu biblioteca y luego en internet. Los botones de arriba muestran cada parte. El ícono de persona respalda todo en tu cuenta." /></h1>
                 <p className="text-slate-500 text-sm mt-0.5">
-                  {saved.length} {saved.length === 1 ? 'canción guardada' : 'canciones guardadas'}
+                  {allSaved.length} {allSaved.length === 1 ? 'canción guardada' : 'canciones guardadas'}
                 </p>
               </div>
             </div>
@@ -536,7 +548,7 @@ export default function MusicLibraryClient() {
         )}
 
         {/* Biblioteca vacía (p. ej. recién reinstalada la app): recuperar lo que había */}
-        {saved.length === 0 && playlists.length === 0 && useMusicStore.getState().savedAlbums.length === 0 && (
+        {allSaved.length === 0 && playlists.length === 0 && useMusicStore.getState().savedAlbums.length === 0 && (
           <div className="mb-6 rounded-2xl bg-violet-500/10 border border-violet-400/30 p-4">
             <p className="text-white font-semibold text-sm">¿Reinstalaste la app?</p>
             <p className="text-slate-300 text-xs mt-1">
@@ -560,7 +572,7 @@ export default function MusicLibraryClient() {
         )}
 
         {/* Empty state */}
-        {sec !== 'mine' && !activeSubFilter ? null : saved.length === 0 && playlists.length === 0 ? (
+        {sec !== 'mine' && !activeSubFilter ? null : allSaved.length === 0 && playlists.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4 border border-dashed border-white/10 rounded-2xl">
             <Heart className="w-14 h-14 text-slate-800" />
             <div className="text-center">
@@ -578,6 +590,25 @@ export default function MusicLibraryClient() {
           </div>
         ) : (
           <>
+            {/* De dónde vienen: lo buscado en PulsoMusic, Internet Archive u otros enlaces (cada parte aparte) */}
+            {tab !== 'playlists' && !activeSubFilter && originCounts.pulso < allSaved.length && (
+              <div role="group" aria-label="De dónde vienen las canciones" className="flex gap-2 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 mb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(['all', 'pulso', 'archive', 'links'] as const)
+                  .filter((o) => o === 'all' || originCounts[o] > 0)
+                  .map((o) => (
+                    <button
+                      key={o}
+                      onClick={() => setOrigin(o)}
+                      aria-pressed={originOn === o}
+                      className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors ${
+                        originOn === o ? 'bg-violet-600 border-violet-500 text-white' : 'bg-surface-1 border-white/10 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {o === 'all' ? `Todas (${allSaved.length})` : `${ORIGIN_LABEL[o]} (${originCounts[o]})`}
+                    </button>
+                  ))}
+              </div>
+            )}
             <div className="flex justify-end -mt-2 mb-4">
               <ViewToggle />
             </div>

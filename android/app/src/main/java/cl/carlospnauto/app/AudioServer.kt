@@ -996,11 +996,12 @@ object AudioServer {
         url.protocol == "https" && (url.host == "archive.org" || url.host.endsWith(".archive.org"))
     }.getOrDefault(false)
 
-    private fun openRange(url: String, start: Long, end: Long, ua: String = OkDownloader.USER_AGENT): HttpURLConnection =
+    /** [end] null: hasta el final del archivo */
+    private fun openRange(url: String, start: Long, end: Long?, ua: String = OkDownloader.USER_AGENT): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", ua)
-            setRequestProperty("Range", "bytes=$start-$end")
+            setRequestProperty("Range", "bytes=$start-${end ?: ""}")
             connectTimeout = 15000
             readTimeout = 30000
         }
@@ -1027,6 +1028,78 @@ object AudioServer {
                 conn.disconnect()
             }.onFailure { Log.w(TAG, "No se pudo preparar $u: ${it.message}") }
             prefetchPending.remove(key)
+        }
+    }
+
+    /**
+     * Un archivo de archive.org desde [pos] hasta el final. Si la conexión se corta a mitad (señal
+     * débil, archive.org que cierra), se reconecta sola desde el mismo byte, sin que el reproductor
+     * se entere (antes la canción se cortaba y pasaba a la siguiente)
+     */
+    private class FileRest(val u: String, var pos: Long, val total: Long, first: HttpURLConnection? = null) : java.io.InputStream() {
+        private var conn: HttpURLConnection? = first
+        private var inner: java.io.InputStream? = null
+        private var fails = 0
+        private var failSince = 0L
+        @Volatile private var closed = false
+
+        private fun open(): java.io.InputStream {
+            conn?.let { c ->
+                // (la primera conexión, ya abierta para saber el tamaño)
+                if (inner == null) return c.inputStream.also { inner = it }
+            }
+            val c = AudioServer.openRange(u, pos, null)
+            val code = c.responseCode
+            // (200 desde más allá del byte 0: archive.org no hizo caso al rango, mandaría desde el inicio)
+            if (code != 206 && !(code == 200 && pos == 0L)) {
+                c.disconnect()
+                throw java.io.IOException("archive.org respondió $code")
+            }
+            conn = c
+            return c.inputStream.also { inner = it }
+        }
+
+        private fun drop() {
+            runCatching { inner?.close() }
+            runCatching { conn?.disconnect() }
+            inner = null
+            conn = null
+        }
+
+        override fun read(): Int {
+            val b = ByteArray(1)
+            val n = read(b, 0, 1)
+            return if (n <= 0) -1 else b[0].toInt() and 0xff
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            while (true) {
+                if (closed) throw java.io.IOException("cerrado")
+                if (pos >= total) return -1
+                try {
+                    val s = inner ?: open()
+                    val n = s.read(b, off, minOf(len.toLong(), total - pos).toInt())
+                    if (n < 0) throw java.io.IOException("archive.org cortó en $pos de $total")
+                    pos += n
+                    fails = 0
+                    failSince = 0L
+                    return n
+                } catch (e: java.io.IOException) {
+                    drop()
+                    val now = System.currentTimeMillis()
+                    if (failSince == 0L) failSince = now
+                    // (unos 40 s sin lograrlo: error, y el reproductor lo intenta por su cuenta)
+                    if (closed || ++fails > 8 || now - failSince > 40_000) throw e
+                    Log.w(AudioServer.TAG, "archive.org se cortó en $pos de $total: reconecta (${e.message})")
+                    Thread.sleep(minOf(400L * fails, 3000L))
+                }
+            }
+        }
+
+        override fun close() {
+            closed = true
+            drop()
         }
     }
 
@@ -1284,7 +1357,40 @@ object AudioServer {
         val start = Regex("bytes=(\\d+)-(\\d*)").find(rangeHeader ?: "")?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val reqEnd = Regex("bytes=(\\d+)-(\\d+)").find(rangeHeader ?: "")?.groupValues?.get(2)?.toLongOrNull()
         val head = heads["u:$u"]
-        if (head != null && start < head.bytes.size && head.total > 0) return serveHead(head, start, reqEnd)
+        val ranged = rangeHeader != null
+        if (head != null && start < head.bytes.size && head.total > 0) {
+            // Pedido hasta el final (el reproductor del teléfono pide así): el comienzo guardado y,
+            // pegado, el resto desde archive.org. Antes se entregaba solo el comienzo (512 KB, ~30 s)
+            // y el reproductor creía que la canción terminaba ahí: saltaba a la siguiente
+            if (reqEnd == null && head.total > head.bytes.size) {
+                val first = java.io.ByteArrayInputStream(head.bytes, start.toInt(), (head.bytes.size - start).toInt())
+                val rest = FileRest(u, head.bytes.size.toLong(), head.total)
+                val res = NanoHTTPD.newFixedLengthResponse(
+                    if (ranged) NanoHTTPD.Response.Status.PARTIAL_CONTENT else NanoHTTPD.Response.Status.OK,
+                    head.mime, java.io.SequenceInputStream(first, rest), head.total - start
+                )
+                if (ranged) res.addHeader("Content-Range", "bytes $start-${head.total - 1}/${head.total}")
+                return cors(res)
+            }
+            return serveHead(head, start, reqEnd)
+        }
+        // Sin comienzo guardado y pedido hasta el final: todo el archivo de una vez (antes se
+        // entregaban 8 MB y una canción larga o de alta calidad «terminaba» a mitad y saltaba)
+        if (reqEnd == null) {
+            val conn = openRange(u, start, null)
+            val code = conn.responseCode
+            val total = if (code == 206) conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                else if (code == 200 && start == 0L) conn.getHeaderField("Content-Length")?.toLongOrNull() else null
+            if (total != null && total > start) {
+                val res = NanoHTTPD.newFixedLengthResponse(
+                    if (ranged) NanoHTTPD.Response.Status.PARTIAL_CONTENT else NanoHTTPD.Response.Status.OK,
+                    conn.contentType ?: "audio/mpeg", FileRest(u, start, total, conn), total - start
+                )
+                if (ranged) res.addHeader("Content-Range", "bytes $start-${total - 1}/$total")
+                return cors(res)
+            }
+            conn.disconnect()
+        }
         val end = minOf(reqEnd ?: Long.MAX_VALUE, start + CHUNK - 1)
         val conn = openRange(u, start, end)
         val code = conn.responseCode
